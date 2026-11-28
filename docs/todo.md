@@ -1,0 +1,5 @@
+- scenarios file (24 with separation of low/mid/high level)
+- test architecture file + docker compose etc.
+- seeder
+- figure out how to measure db execution times
+- support a hypothesis
