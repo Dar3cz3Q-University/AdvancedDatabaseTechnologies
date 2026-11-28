@@ -56,8 +56,8 @@ erDiagram
     lockers ||--o{ tracking_events : "at"
     facilities ||--o{ lockers : serves
     lockers ||--o{ compartments : contains
-    facilities ||--o{ facility_connections : from
-    facilities ||--o{ facility_connections : to
+    facilities ||--o{ facility_connections : "from"
+    facilities ||--o{ facility_connections : "to"
     facilities ||--o{ vehicles : bases
     facilities ||--o{ drivers : employs
     facilities ||--o{ routes : plans
