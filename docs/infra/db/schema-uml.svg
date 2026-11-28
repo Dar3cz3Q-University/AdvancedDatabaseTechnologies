@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1980" height="1220" viewBox="0 0 1980 1220" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Relational schema – UML class diagram</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1,1 L11,6 L1,11" fill="none" stroke="#333" stroke-width="1.4"/>
+    </marker>
+    <marker id="diamond" viewBox="0 0 18 10" refX="17" refY="5" markerWidth="18" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1,5 L9,1 L17,5 L9,9 z" fill="#333" stroke="#333"/>
+    </marker>
+    <style>
+      .cls rect { fill: #eef1fb; stroke: #5b5fc7; stroke-width: 1.4; }
+      .cls line { stroke: #5b5fc7; stroke-width: 1.2; }
+      .st { font-size: 11px; fill: #444; text-anchor: middle; }
+      .nm { font-size: 14px; font-weight: 700; fill: #111; text-anchor: middle; }
+      .at { font-size: 12px; fill: #222; }
+      .edge { fill: none; stroke: #333; stroke-width: 1.3; }
+      .lb { font-size: 12px; fill: #1a1a8a; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+      .mu { font-size: 11px; fill: #555; }
+    </style>
+  </defs>
+  <rect width="1980" height="1220" fill="#ffffff"/>
+  <g class="cls">
+    <rect x="60" y="80" width="280" height="150"/>
+    <text class="st" x="200" y="97">«table»</text>
+    <text class="nm" x="200" y="115">facility_connections</text>
+    <line x1="60" y1="124" x2="340" y2="124"/>
+    <text class="at" x="70" y="145">+id : ID «PK»</text>
+    <text class="at" x="70" y="163">+from_facility_id : ID «FK»</text>
+    <text class="at" x="70" y="181">+to_facility_id : ID «FK»</text>
+    <text class="at" x="70" y="199">+distance_m : Integer</text>
+    <text class="at" x="70" y="217">+transit_time_s : Integer</text>
+  </g>
+  <g class="cls">
+    <rect x="460" y="80" width="280" height="222"/>
+    <text class="st" x="600" y="97">«table»</text>
+    <text class="nm" x="600" y="115">facilities</text>
+    <line x1="460" y1="124" x2="740" y2="124"/>
+    <text class="at" x="470" y="145">+id : ID «PK»</text>
+    <text class="at" x="470" y="163">+code : String «UK»</text>
+    <text class="at" x="470" y="181">+facility_type : Enum</text>
+    <text class="at" x="470" y="199">+name : String</text>
+    <text class="at" x="470" y="217">+city : String</text>
+    <text class="at" x="470" y="235">+address : String</text>
+    <text class="at" x="470" y="253">+latitude : Double</text>
+    <text class="at" x="470" y="271">+longitude : Double</text>
+    <text class="at" x="470" y="289">+location : Point</text>
+  </g>
+  <g class="cls">
+    <rect x="1260" y="80" width="280" height="168"/>
+    <text class="st" x="1400" y="97">«table»</text>
+    <text class="nm" x="1400" y="115">drivers</text>
+    <line x1="1260" y1="124" x2="1540" y2="124"/>
+    <text class="at" x="1270" y="145">+id : ID «PK»</text>
+    <text class="at" x="1270" y="163">+first_name : String</text>
+    <text class="at" x="1270" y="181">+last_name : String</text>
+    <text class="at" x="1270" y="199">+license_number : String «UK»</text>
+    <text class="at" x="1270" y="217">+depot_id : ID «FK»</text>
+    <text class="at" x="1270" y="235">+status : Enum</text>
+  </g>
+  <g class="cls">
+    <rect x="1660" y="80" width="280" height="168"/>
+    <text class="st" x="1800" y="97">«table»</text>
+    <text class="nm" x="1800" y="115">vehicles</text>
+    <line x1="1660" y1="124" x2="1940" y2="124"/>
+    <text class="at" x="1670" y="145">+id : ID «PK»</text>
+    <text class="at" x="1670" y="163">+registration_number : String «UK»</text>
+    <text class="at" x="1670" y="181">+vehicle_type : Enum</text>
+    <text class="at" x="1670" y="199">+capacity_parcels : Integer</text>
+    <text class="at" x="1670" y="217">+depot_id : ID «FK»</text>
+    <text class="at" x="1670" y="235">+status : Enum</text>
+  </g>
+  <g class="cls">
+    <rect x="60" y="470" width="280" height="132"/>
+    <text class="st" x="200" y="487">«table»</text>
+    <text class="nm" x="200" y="505">compartments</text>
+    <line x1="60" y1="514" x2="340" y2="514"/>
+    <text class="at" x="70" y="535">+id : ID «PK»</text>
+    <text class="at" x="70" y="553">+locker_id : ID «FK»</text>
+    <text class="at" x="70" y="571">+size_class : Enum</text>
+    <text class="at" x="70" y="589">+status : Enum</text>
+  </g>
+  <g class="cls">
+    <rect x="460" y="420" width="280" height="240"/>
+    <text class="st" x="600" y="437">«table»</text>
+    <text class="nm" x="600" y="455">lockers</text>
+    <line x1="460" y1="464" x2="740" y2="464"/>
+    <text class="at" x="470" y="485">+id : ID «PK»</text>
+    <text class="at" x="470" y="503">+code : String «UK»</text>
+    <text class="at" x="470" y="521">+depot_id : ID «FK»</text>
+    <text class="at" x="470" y="539">+city : String</text>
+    <text class="at" x="470" y="557">+address : String</text>
+    <text class="at" x="470" y="575">+latitude : Double</text>
+    <text class="at" x="470" y="593">+longitude : Double</text>
+    <text class="at" x="470" y="611">+location : Point</text>
+    <text class="at" x="470" y="629">+status : Enum</text>
+    <text class="at" x="470" y="647">+created_at : Timestamp</text>
+  </g>
+  <g class="cls">
+    <rect x="860" y="460" width="280" height="168"/>
+    <text class="st" x="1000" y="477">«table»</text>
+    <text class="nm" x="1000" y="495">route_stops</text>
+    <line x1="860" y1="504" x2="1140" y2="504"/>
+    <text class="at" x="870" y="525">+id : ID «PK»</text>
+    <text class="at" x="870" y="543">+route_id : ID «FK»</text>
+    <text class="at" x="870" y="561">+locker_id : ID «FK»</text>
+    <text class="at" x="870" y="579">+stop_order : SmallInt</text>
+    <text class="at" x="870" y="597">+planned_arrival : Timestamp</text>
+    <text class="at" x="870" y="615">+actual_arrival : Timestamp [0..1]</text>
+  </g>
+  <g class="cls">
+    <rect x="1260" y="460" width="280" height="168"/>
+    <text class="st" x="1400" y="477">«table»</text>
+    <text class="nm" x="1400" y="495">routes</text>
+    <line x1="1260" y1="504" x2="1540" y2="504"/>
+    <text class="at" x="1270" y="525">+id : ID «PK»</text>
+    <text class="at" x="1270" y="543">+route_date : Date</text>
+    <text class="at" x="1270" y="561">+depot_id : ID «FK»</text>
+    <text class="at" x="1270" y="579">+driver_id : ID «FK» [0..1]</text>
+    <text class="at" x="1270" y="597">+vehicle_id : ID «FK» [0..1]</text>
+    <text class="at" x="1270" y="615">+status : Enum</text>
+  </g>
+  <g class="cls">
+    <rect x="1660" y="460" width="280" height="222"/>
+    <text class="st" x="1800" y="477">«table»</text>
+    <text class="nm" x="1800" y="495">gps_positions</text>
+    <line x1="1660" y1="504" x2="1940" y2="504"/>
+    <text class="at" x="1670" y="525">+id : ID «PK»</text>
+    <text class="at" x="1670" y="543">+vehicle_id : ID «FK»</text>
+    <text class="at" x="1670" y="561">+recorded_at : Timestamp</text>
+    <text class="at" x="1670" y="579">+latitude : Double</text>
+    <text class="at" x="1670" y="597">+longitude : Double</text>
+    <text class="at" x="1670" y="615">+location : Point</text>
+    <text class="at" x="1670" y="633">+speed_mps : Decimal</text>
+    <text class="at" x="1670" y="651">+heading : SmallInt</text>
+    <text class="at" x="1670" y="669">+telemetry : JSON [0..1]</text>
+  </g>
+  <g class="cls">
+    <rect x="460" y="780" width="280" height="186"/>
+    <text class="st" x="600" y="797">«table»</text>
+    <text class="nm" x="600" y="815">tracking_events</text>
+    <line x1="460" y1="824" x2="740" y2="824"/>
+    <text class="at" x="470" y="845">+id : ID «PK»</text>
+    <text class="at" x="470" y="863">+shipment_id : ID «FK»</text>
+    <text class="at" x="470" y="881">+status : Enum</text>
+    <text class="at" x="470" y="899">+event_time : Timestamp</text>
+    <text class="at" x="470" y="917">+facility_id : ID «FK» [0..1]</text>
+    <text class="at" x="470" y="935">+locker_id : ID «FK» [0..1]</text>
+    <text class="at" x="470" y="953">+details : JSON [0..1]</text>
+  </g>
+  <g class="cls">
+    <rect x="860" y="780" width="280" height="330"/>
+    <text class="st" x="1000" y="797">«table»</text>
+    <text class="nm" x="1000" y="815">shipments</text>
+    <line x1="860" y1="824" x2="1140" y2="824"/>
+    <text class="at" x="870" y="845">+id : ID «PK»</text>
+    <text class="at" x="870" y="863">+tracking_number : String «UK»</text>
+    <text class="at" x="870" y="881">+sender_id : ID «FK»</text>
+    <text class="at" x="870" y="899">+recipient_name : String</text>
+    <text class="at" x="870" y="917">+recipient_phone : String</text>
+    <text class="at" x="870" y="935">+recipient_email : String [0..1]</text>
+    <text class="at" x="870" y="953">+source_locker_id : ID «FK»</text>
+    <text class="at" x="870" y="971">+target_locker_id : ID «FK»</text>
+    <text class="at" x="870" y="989">+size_class : Enum</text>
+    <text class="at" x="870" y="1007">+tariff_id : ID «FK»</text>
+    <text class="at" x="870" y="1025">+price : Money</text>
+    <text class="at" x="870" y="1043">+status : Enum</text>
+    <text class="at" x="870" y="1061">+route_id : ID «FK» [0..1]</text>
+    <text class="at" x="870" y="1079">+created_at : Timestamp</text>
+    <text class="at" x="870" y="1097">+updated_at : Timestamp</text>
+  </g>
+  <g class="cls">
+    <rect x="1260" y="780" width="280" height="204"/>
+    <text class="st" x="1400" y="797">«table»</text>
+    <text class="nm" x="1400" y="815">customers</text>
+    <line x1="1260" y1="824" x2="1540" y2="824"/>
+    <text class="at" x="1270" y="845">+id : ID «PK»</text>
+    <text class="at" x="1270" y="863">+customer_type : Enum</text>
+    <text class="at" x="1270" y="881">+first_name : String</text>
+    <text class="at" x="1270" y="899">+last_name : String</text>
+    <text class="at" x="1270" y="917">+company_name : String [0..1]</text>
+    <text class="at" x="1270" y="935">+email : String «UK»</text>
+    <text class="at" x="1270" y="953">+phone : String</text>
+    <text class="at" x="1270" y="971">+created_at : Timestamp</text>
+  </g>
+  <g class="cls">
+    <rect x="1260" y="1030" width="280" height="150"/>
+    <text class="st" x="1400" y="1047">«table»</text>
+    <text class="nm" x="1400" y="1065">tariffs</text>
+    <line x1="1260" y1="1074" x2="1540" y2="1074"/>
+    <text class="at" x="1270" y="1095">+id : ID «PK»</text>
+    <text class="at" x="1270" y="1113">+size_class : Enum</text>
+    <text class="at" x="1270" y="1131">+price : Money</text>
+    <text class="at" x="1270" y="1149">+valid_from : Date</text>
+    <text class="at" x="1270" y="1167">+valid_to : Date [0..1]</text>
+  </g>
+  <polyline class="edge" points="340,130 460,130" marker-end="url(#arrow)"/>
+  <text class="lb" x="400" y="124" text-anchor="middle">from_facility_id</text>
+  <text class="mu" x="346" y="146" text-anchor="start">0..*</text>
+  <text class="mu" x="454" y="146" text-anchor="end">1</text>
+  <polyline class="edge" points="340,190 460,190" marker-end="url(#arrow)"/>
+  <text class="lb" x="400" y="184" text-anchor="middle">to_facility_id</text>
+  <text class="mu" x="346" y="206" text-anchor="start">0..*</text>
+  <text class="mu" x="454" y="206" text-anchor="end">1</text>
+  <polyline class="edge" points="600,420 600,302" marker-end="url(#arrow)"/>
+  <text class="lb" x="608" y="366" text-anchor="start">depot_id</text>
+  <text class="mu" x="608" y="414" text-anchor="start">0..*</text>
+  <text class="mu" x="608" y="318" text-anchor="start">1</text>
+  <polyline class="edge" points="340,536 460,536" marker-end="url(#diamond)"/>
+  <text class="lb" x="400" y="530" text-anchor="middle">locker_id</text>
+  <text class="mu" x="346" y="552" text-anchor="start">0..*</text>
+  <text class="mu" x="454" y="552" text-anchor="end">1</text>
+  <polyline class="edge" points="1260,140 740,140" marker-end="url(#arrow)"/>
+  <text class="lb" x="1000" y="134" text-anchor="middle">depot_id</text>
+  <text class="mu" x="1254" y="156" text-anchor="end">0..*</text>
+  <text class="mu" x="746" y="156" text-anchor="start">1</text>
+  <polyline class="edge" points="1800,80 1800,45 700,45 700,80" marker-end="url(#arrow)"/>
+  <text class="lb" x="1250" y="39" text-anchor="middle">depot_id</text>
+  <text class="mu" x="1808" y="72" text-anchor="start">0..*</text>
+  <text class="mu" x="708" y="72" text-anchor="start">1</text>
+  <polyline class="edge" points="1300,460 1300,360 800,360 800,260 740,260" marker-end="url(#arrow)"/>
+  <text class="lb" x="1050" y="354" text-anchor="middle">depot_id</text>
+  <text class="mu" x="1308" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="746" y="276" text-anchor="start">1</text>
+  <polyline class="edge" points="1400,460 1400,248" marker-end="url(#arrow)"/>
+  <text class="lb" x="1408" y="356" text-anchor="start">driver_id</text>
+  <text class="mu" x="1408" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="1408" y="266" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1500,460 1500,390 1700,390 1700,248" marker-end="url(#arrow)"/>
+  <text class="lb" x="1600" y="384" text-anchor="middle">vehicle_id</text>
+  <text class="mu" x="1508" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="1708" y="266" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1860,460 1860,248" marker-end="url(#diamond)"/>
+  <text class="lb" x="1868" y="356" text-anchor="start">vehicle_id</text>
+  <text class="mu" x="1868" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="1868" y="270" text-anchor="start">1</text>
+  <polyline class="edge" points="1140,520 1260,520" marker-end="url(#diamond)"/>
+  <text class="lb" x="1200" y="514" text-anchor="middle">route_id</text>
+  <text class="mu" x="1146" y="536" text-anchor="start">0..*</text>
+  <text class="mu" x="1254" y="536" text-anchor="end">1</text>
+  <polyline class="edge" points="860,520 740,520" marker-end="url(#arrow)"/>
+  <text class="lb" x="800" y="514" text-anchor="middle">locker_id</text>
+  <text class="mu" x="854" y="536" text-anchor="end">0..*</text>
+  <text class="mu" x="746" y="536" text-anchor="start">1</text>
+  <polyline class="edge" points="900,780 900,740 640,740 640,660" marker-end="url(#arrow)"/>
+  <text class="lb" x="770" y="734" text-anchor="middle">source_locker_id</text>
+  <text class="mu" x="908" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="648" y="676" text-anchor="start">1</text>
+  <polyline class="edge" points="960,780 960,700 700,700 700,660" marker-end="url(#arrow)"/>
+  <text class="lb" x="830" y="694" text-anchor="middle">target_locker_id</text>
+  <text class="mu" x="968" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="708" y="676" text-anchor="start">1</text>
+  <polyline class="edge" points="520,780 520,660" marker-end="url(#arrow)"/>
+  <text class="lb" x="528" y="722" text-anchor="start">locker_id</text>
+  <text class="mu" x="528" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="528" y="676" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1100,780 1100,720 1340,720 1340,628" marker-end="url(#arrow)"/>
+  <text class="lb" x="1220" y="714" text-anchor="middle">route_id</text>
+  <text class="mu" x="1108" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="1348" y="646" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1140,860 1260,860" marker-end="url(#diamond)"/>
+  <text class="lb" x="1200" y="854" text-anchor="middle">sender_id</text>
+  <text class="mu" x="1146" y="876" text-anchor="start">0..*</text>
+  <text class="mu" x="1254" y="876" text-anchor="end">1</text>
+  <polyline class="edge" points="1140,1090 1260,1090" marker-end="url(#arrow)"/>
+  <text class="lb" x="1200" y="1084" text-anchor="middle">tariff_id</text>
+  <text class="mu" x="1146" y="1106" text-anchor="start">0..*</text>
+  <text class="mu" x="1254" y="1106" text-anchor="end">1</text>
+  <polyline class="edge" points="740,870 860,870" marker-end="url(#diamond)"/>
+  <text class="lb" x="800" y="864" text-anchor="middle">shipment_id</text>
+  <text class="mu" x="746" y="886" text-anchor="start">0..*</text>
+  <text class="mu" x="854" y="886" text-anchor="end">1</text>
+  <polyline class="edge" points="460,880 25,880 25,30 520,30 520,80" marker-end="url(#arrow)"/>
+  <text class="lb" x="33" y="460" text-anchor="start">facility_id</text>
+  <text class="mu" x="454" y="896" text-anchor="end">0..*</text>
+  <text class="mu" x="528" y="72" text-anchor="start">0..1</text>
+</svg>

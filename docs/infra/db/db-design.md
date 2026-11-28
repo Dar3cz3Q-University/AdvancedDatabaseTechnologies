@@ -22,7 +22,8 @@ Exact image tags (patch versions) are pinned when the environment is set up.
 - **Same data in all databases** – one data generator produces the dataset; identifiers are identical across all four DBMS.
 - **Naming** – SQL: `snake_case` tables and columns. MongoDB: `camelCase` fields. Neo4j: `PascalCase` labels, `UPPER_SNAKE_CASE` relationship types, `camelCase` properties.
 - **Time** – all timestamps stored in UTC.
-- **Coordinates** – WGS-84 (SRID 4326), distances in metres. Order: GeoJSON / WKT use **longitude, latitude**.
+- **Units** – SI: distance in metres (m), time in seconds (s), speed in metres per second (m/s), temperature in degrees Celsius (°C, SI derived unit). Angles (coordinates, heading) in degrees – accepted for use with SI and required by WGS-84.
+- **Coordinates** – WGS-84 (SRID 4326). Order: GeoJSON / WKT use **longitude, latitude**.
 - **Enumerations** – stored as strings (`VARCHAR` + `CHECK` in SQL) so that relational schemas are identical in both engines.
 
 ### 2.1 Type mapping
@@ -44,30 +45,16 @@ Exact image tags (patch versions) are pinned when the environment is set up.
 
 Both engines use the **same logical schema** (13 tables). Differences are limited to the type mapping above and the engine-specific notes in [3.4](#34-engine-specific-notes).
 
-### 3.1 ER diagram
+### 3.1 UML class diagram
 
-```mermaid
-erDiagram
-    customers ||--o{ shipments : sends
-    tariffs ||--o{ shipments : prices
-    lockers ||--o{ shipments : "source / target"
-    shipments ||--o{ tracking_events : has
-    facilities ||--o{ tracking_events : "at"
-    lockers ||--o{ tracking_events : "at"
-    facilities ||--o{ lockers : serves
-    lockers ||--o{ compartments : contains
-    facilities ||--o{ facility_connections : "from"
-    facilities ||--o{ facility_connections : "to"
-    facilities ||--o{ vehicles : bases
-    facilities ||--o{ drivers : employs
-    facilities ||--o{ routes : plans
-    drivers ||--o{ routes : drives
-    vehicles ||--o{ routes : uses
-    routes ||--o{ route_stops : has
-    lockers ||--o{ route_stops : visited
-    routes ||--o{ shipments : carries
-    vehicles ||--o{ gps_positions : reports
-```
+Each class is a table (stereotype `«table»`), attributes are columns with their logical type.
+
+![Relational schema – UML class diagram](schema-uml.svg)
+
+**Legend**
+- `«PK»` primary key, `«FK»` foreign key, `«UK»` unique; `[0..1]` – nullable column.
+- Filled diamond (composition) – child rows are deleted together with the owner (`ON DELETE CASCADE`).
+- Arrow (directed association) – foreign key pointing to the referenced table; label = FK column, numbers = multiplicity.
 
 ### 3.2 Tables
 
@@ -115,8 +102,8 @@ erDiagram
 | id | ID | PK |
 | from_facility_id | ID | FK → facilities, ON DELETE CASCADE |
 | to_facility_id | ID | FK → facilities, ON DELETE CASCADE |
-| distance_km | Decimal(8,2) | NOT NULL |
-| transit_minutes | Integer | NOT NULL |
+| distance_m | Integer | NOT NULL, metres |
+| transit_time_s | Integer | NOT NULL, seconds |
 | | | UNIQUE (from_facility_id, to_facility_id) |
 
 **lockers**
@@ -230,9 +217,9 @@ erDiagram
 | latitude | Double | NOT NULL |
 | longitude | Double | NOT NULL |
 | location | Point | NOT NULL |
-| speed_kmh | Decimal(5,1) | NOT NULL |
-| heading | SmallInt | NOT NULL (0–359) |
-| telemetry | Semi-structured | NULL – e.g. `{"fuelLevel": 0.62, "cargoTempC": 4.1}` |
+| speed_mps | Decimal(5,2) | NOT NULL, m/s |
+| heading | SmallInt | NOT NULL, degrees (0–359) |
+| telemetry | Semi-structured | NULL – e.g. `{"fuelLevel": 0.62, "cargoTemperatureC": 4.1}` (fuel level as a 0–1 ratio) |
 
 `latitude` / `longitude` columns are kept next to `location` in `facilities`, `lockers` and `gps_positions` because the research hypothesis compares numeric coordinates with spatial types.
 
@@ -298,6 +285,14 @@ erDiagram
 
 ### 4.2 Collections
 
+![MongoDB document model – UML class diagram](mongodb-model.svg)
+
+**Legend**
+- Blue `«collection»` – top-level collection; green `«embedded»` – sub-document stored inside its parent document.
+- Filled diamond (composition) – embedded sub-document; label = field name, numbers = multiplicity (`[0..*]` = array).
+- Dashed arrow – reference by id (`«ref»`) to another collection; no foreign-key constraint and no cascade – consistency is maintained by the test scripts.
+- `«UK»` unique index; `[0..1]` – optional field.
+
 | Collection | Embedded data | References |
 |---|---|---|
 | `customers` | – | – |
@@ -357,9 +352,9 @@ erDiagram
   vehicleId: 44,
   recordedAt: ISODate("2026-11-21T07:31:05Z"),
   location: { type: "Point", coordinates: [19.9381, 50.0612] },
-  speedKmh: 37.5,
+  speedMps: 10.42,
   heading: 182,
-  telemetry: { fuelLevel: 0.62, cargoTempC: 4.1 }
+  telemetry: { fuelLevel: 0.62, cargoTemperatureC: 4.1 }
 }
 ```
 
@@ -391,6 +386,14 @@ erDiagram
 
 ## 5. Graph Model (Neo4j)
 
+![Neo4j graph model – UML class diagram](neo4j-model.svg)
+
+**Legend**
+- Blue `«node»` – node label with its properties; `«label»` lists additional labels (`Facility` is either `:Depot` or `:Hub`).
+- Solid arrow – relationship; label = relationship type, arrow = relationship direction, numbers = multiplicity.
+- Orange `«relationship»` joined by a dashed line – properties stored on the relationship (`CONNECTED_TO` is a relationship between two `Facility` nodes, `STOP` between `Route` and `Locker`).
+- `«UK»` uniqueness constraint; `[0..1]` – optional property.
+
 ### 5.1 Nodes
 
 | Label | Properties |
@@ -405,7 +408,7 @@ erDiagram
 | `Vehicle` | id, registrationNumber, vehicleType, capacityParcels, status |
 | `Driver` | id, firstName, lastName, licenseNumber, status |
 | `Route` | id, routeDate, status |
-| `GpsPosition` | id, recordedAt, location (Point), speedKmh, heading, telemetry (JSON string) |
+| `GpsPosition` | id, recordedAt, location (Point), speedMps, heading, telemetry (JSON string) |
 
 ### 5.2 Relationships
 
@@ -419,7 +422,7 @@ erDiagram
 (Shipment)-[:ON_ROUTE]->(Route)
 (Locker)-[:HAS_COMPARTMENT]->(Compartment)
 (Locker)-[:SERVED_BY]->(Depot)
-(Facility)-[:CONNECTED_TO {distanceKm, transitMinutes}]->(Facility)
+(Facility)-[:CONNECTED_TO {distanceM, transitTimeS}]->(Facility)
 (Vehicle)-[:BASED_AT]->(Depot)
 (Driver)-[:BASED_AT]->(Depot)
 (Route)-[:PLANNED_AT]->(Depot)
@@ -450,5 +453,5 @@ Path between two lockers (R5):
 - Community Edition supports only **uniqueness** constraints (existence and node-key constraints are Enterprise-only).
 - Nested maps cannot be stored as properties – semi-structured `details` / `telemetry` are stored as JSON strings. This limitation is part of the semi-structured data comparison.
 - Spatial queries: `point.distance()` (metres for WGS-84) and `point.withinBBox()` use point indexes.
-- Shortest path: Cypher `SHORTEST` for the minimum number of hops; weighted (by `distanceKm`) via APOC `apoc.algo.dijkstra`.
+- Shortest path: Cypher `SHORTEST` for the minimum number of hops; weighted (by `distanceM`) via APOC `apoc.algo.dijkstra`.
 - 10M `GpsPosition` nodes plus relationships require tuning heap and page cache memory; loading uses batched imports.
