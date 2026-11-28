@@ -60,7 +60,8 @@ Every status change is recorded as a **tracking event**. Vehicles continuously r
 ### 2.3 Network
 - Lockers with geographic location, status (active / inactive) and compartments (size, free / occupied).
 - Depots and hubs with geographic location.
-- Connections between lockers, depots and hubs (distance, transit time).
+- Each locker is served by one depot.
+- Connections between depots and hubs (distance, transit time).
 
 ### 2.4 Fleet & routes
 - Vehicles and drivers assigned to a depot.
@@ -140,7 +141,7 @@ Every status change is recorded as a **tracking event**. Vehicles continuously r
 | D3 | Archive (delete) picked-up shipments older than N months with their tracking history. |
 | D4 | Delete a customer with all their shipments. |
 | D5 | Remove a retired vehicle with its GPS history. |
-| D6 | Remove a locker with its compartments and connections. |
+| D6 | Remove a locker (not used by any shipment) with its compartments and route stops. |
 
 ---
 
