@@ -1,0 +1,241 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1980" height="1220" viewBox="0 0 1980 1220" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Neo4j graph model – UML class diagram</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1,1 L11,6 L1,11 z" fill="#333" stroke="#333" stroke-width="1"/>
+    </marker>
+    <style>
+      .node rect { fill: #eef1fb; stroke: #5b5fc7; stroke-width: 1.4; }
+      .node line { stroke: #5b5fc7; stroke-width: 1.2; }
+      .relationship rect { fill: #fdf1e3; stroke: #c27a1a; stroke-width: 1.4; }
+      .relationship line { stroke: #c27a1a; stroke-width: 1.2; }
+      .st { font-size: 11px; fill: #444; text-anchor: middle; }
+      .nm { font-size: 14px; font-weight: 700; fill: #111; text-anchor: middle; }
+      .at { font-size: 12px; fill: #222; }
+      .edge { fill: none; stroke: #333; stroke-width: 1.3; }
+      .link { stroke: #c27a1a; stroke-dasharray: 6 4; }
+      .lb { font-size: 12px; font-weight: 600; fill: #1a1a8a; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+      .mu { font-size: 11px; fill: #555; }
+    </style>
+  </defs>
+  <rect width="1980" height="1220" fill="#ffffff"/>
+  <g class="relationship">
+    <rect x="60" y="100" width="280" height="96"/>
+    <text class="st" x="200" y="117">«relationship»</text>
+    <text class="nm" x="200" y="135">CONNECTED_TO</text>
+    <line x1="60" y1="144" x2="340" y2="144"/>
+    <text class="at" x="70" y="165">+distanceM : Integer</text>
+    <text class="at" x="70" y="183">+transitTimeS : Integer</text>
+  </g>
+  <g class="node">
+    <rect x="460" y="80" width="280" height="186"/>
+    <text class="st" x="600" y="97">«node»</text>
+    <text class="nm" x="600" y="115">Facility</text>
+    <line x1="460" y1="124" x2="740" y2="124"/>
+    <text class="at" x="470" y="145">«label» :Depot | :Hub</text>
+    <text class="at" x="470" y="163">+id : Integer «UK»</text>
+    <text class="at" x="470" y="181">+code : String</text>
+    <text class="at" x="470" y="199">+name : String</text>
+    <text class="at" x="470" y="217">+city : String</text>
+    <text class="at" x="470" y="235">+address : String</text>
+    <text class="at" x="470" y="253">+location : Point</text>
+  </g>
+  <g class="node">
+    <rect x="1260" y="80" width="280" height="150"/>
+    <text class="st" x="1400" y="97">«node»</text>
+    <text class="nm" x="1400" y="115">Driver</text>
+    <line x1="1260" y1="124" x2="1540" y2="124"/>
+    <text class="at" x="1270" y="145">+id : Integer «UK»</text>
+    <text class="at" x="1270" y="163">+firstName : String</text>
+    <text class="at" x="1270" y="181">+lastName : String</text>
+    <text class="at" x="1270" y="199">+licenseNumber : String</text>
+    <text class="at" x="1270" y="217">+status : String</text>
+  </g>
+  <g class="node">
+    <rect x="1660" y="80" width="280" height="150"/>
+    <text class="st" x="1800" y="97">«node»</text>
+    <text class="nm" x="1800" y="115">Vehicle</text>
+    <line x1="1660" y1="124" x2="1940" y2="124"/>
+    <text class="at" x="1670" y="145">+id : Integer «UK»</text>
+    <text class="at" x="1670" y="163">+registrationNumber : String</text>
+    <text class="at" x="1670" y="181">+vehicleType : String</text>
+    <text class="at" x="1670" y="199">+capacityParcels : Integer</text>
+    <text class="at" x="1670" y="217">+status : String</text>
+  </g>
+  <g class="node">
+    <rect x="60" y="470" width="280" height="114"/>
+    <text class="st" x="200" y="487">«node»</text>
+    <text class="nm" x="200" y="505">Compartment</text>
+    <line x1="60" y1="514" x2="340" y2="514"/>
+    <text class="at" x="70" y="535">+id : Integer «UK»</text>
+    <text class="at" x="70" y="553">+sizeClass : String</text>
+    <text class="at" x="70" y="571">+status : String</text>
+  </g>
+  <g class="node">
+    <rect x="460" y="420" width="280" height="186"/>
+    <text class="st" x="600" y="437">«node»</text>
+    <text class="nm" x="600" y="455">Locker</text>
+    <line x1="460" y1="464" x2="740" y2="464"/>
+    <text class="at" x="470" y="485">+id : Integer «UK»</text>
+    <text class="at" x="470" y="503">+code : String</text>
+    <text class="at" x="470" y="521">+city : String</text>
+    <text class="at" x="470" y="539">+address : String</text>
+    <text class="at" x="470" y="557">+location : Point</text>
+    <text class="at" x="470" y="575">+status : String</text>
+    <text class="at" x="470" y="593">+createdAt : DateTime</text>
+  </g>
+  <g class="relationship">
+    <rect x="860" y="400" width="280" height="114"/>
+    <text class="st" x="1000" y="417">«relationship»</text>
+    <text class="nm" x="1000" y="435">STOP</text>
+    <line x1="860" y1="444" x2="1140" y2="444"/>
+    <text class="at" x="870" y="465">+stopOrder : Integer</text>
+    <text class="at" x="870" y="483">+plannedArrival : DateTime</text>
+    <text class="at" x="870" y="501">+actualArrival : DateTime [0..1]</text>
+  </g>
+  <g class="node">
+    <rect x="1260" y="460" width="280" height="114"/>
+    <text class="st" x="1400" y="477">«node»</text>
+    <text class="nm" x="1400" y="495">Route</text>
+    <line x1="1260" y1="504" x2="1540" y2="504"/>
+    <text class="at" x="1270" y="525">+id : Integer «UK»</text>
+    <text class="at" x="1270" y="543">+routeDate : Date</text>
+    <text class="at" x="1270" y="561">+status : String</text>
+  </g>
+  <g class="node">
+    <rect x="1660" y="460" width="280" height="168"/>
+    <text class="st" x="1800" y="477">«node»</text>
+    <text class="nm" x="1800" y="495">GpsPosition</text>
+    <line x1="1660" y1="504" x2="1940" y2="504"/>
+    <text class="at" x="1670" y="525">+id : Integer «UK»</text>
+    <text class="at" x="1670" y="543">+recordedAt : DateTime</text>
+    <text class="at" x="1670" y="561">+location : Point</text>
+    <text class="at" x="1670" y="579">+speedMps : Float</text>
+    <text class="at" x="1670" y="597">+heading : Integer</text>
+    <text class="at" x="1670" y="615">+telemetry : String (JSON) [0..1]</text>
+  </g>
+  <g class="node">
+    <rect x="460" y="780" width="280" height="132"/>
+    <text class="st" x="600" y="797">«node»</text>
+    <text class="nm" x="600" y="815">TrackingEvent</text>
+    <line x1="460" y1="824" x2="740" y2="824"/>
+    <text class="at" x="470" y="845">+id : Integer «UK»</text>
+    <text class="at" x="470" y="863">+status : String</text>
+    <text class="at" x="470" y="881">+eventTime : DateTime</text>
+    <text class="at" x="470" y="899">+details : String (JSON) [0..1]</text>
+  </g>
+  <g class="node">
+    <rect x="860" y="780" width="280" height="240"/>
+    <text class="st" x="1000" y="797">«node»</text>
+    <text class="nm" x="1000" y="815">Shipment</text>
+    <line x1="860" y1="824" x2="1140" y2="824"/>
+    <text class="at" x="870" y="845">+id : Integer «UK»</text>
+    <text class="at" x="870" y="863">+trackingNumber : String «UK»</text>
+    <text class="at" x="870" y="881">+recipientName : String</text>
+    <text class="at" x="870" y="899">+recipientPhone : String</text>
+    <text class="at" x="870" y="917">+recipientEmail : String [0..1]</text>
+    <text class="at" x="870" y="935">+sizeClass : String</text>
+    <text class="at" x="870" y="953">+price : Float</text>
+    <text class="at" x="870" y="971">+status : String</text>
+    <text class="at" x="870" y="989">+createdAt : DateTime</text>
+    <text class="at" x="870" y="1007">+updatedAt : DateTime</text>
+  </g>
+  <g class="node">
+    <rect x="1260" y="780" width="280" height="204"/>
+    <text class="st" x="1400" y="797">«node»</text>
+    <text class="nm" x="1400" y="815">Customer</text>
+    <line x1="1260" y1="824" x2="1540" y2="824"/>
+    <text class="at" x="1270" y="845">+id : Integer «UK»</text>
+    <text class="at" x="1270" y="863">+customerType : String</text>
+    <text class="at" x="1270" y="881">+firstName : String</text>
+    <text class="at" x="1270" y="899">+lastName : String</text>
+    <text class="at" x="1270" y="917">+companyName : String [0..1]</text>
+    <text class="at" x="1270" y="935">+email : String «UK»</text>
+    <text class="at" x="1270" y="953">+phone : String</text>
+    <text class="at" x="1270" y="971">+createdAt : DateTime</text>
+  </g>
+  <g class="node">
+    <rect x="1260" y="1030" width="280" height="150"/>
+    <text class="st" x="1400" y="1047">«node»</text>
+    <text class="nm" x="1400" y="1065">Tariff</text>
+    <line x1="1260" y1="1074" x2="1540" y2="1074"/>
+    <text class="at" x="1270" y="1095">+id : Integer «UK»</text>
+    <text class="at" x="1270" y="1113">+sizeClass : String</text>
+    <text class="at" x="1270" y="1131">+price : Float</text>
+    <text class="at" x="1270" y="1149">+validFrom : Date</text>
+    <text class="at" x="1270" y="1167">+validTo : Date [0..1]</text>
+  </g>
+  <polyline class="edge" points="460,110 400,110 400,210 460,210" marker-end="url(#arrow)"/>
+  <text class="mu" x="454" y="104" text-anchor="end">0..*</text>
+  <text class="mu" x="454" y="228" text-anchor="end">0..*</text>
+  <polyline class="edge link" points="340,155 400,155"/>
+  <polyline class="edge" points="1260,140 740,140" marker-end="url(#arrow)"/>
+  <text class="lb" x="1000" y="134" text-anchor="middle">BASED_AT</text>
+  <text class="mu" x="1254" y="156" text-anchor="end">0..*</text>
+  <text class="mu" x="746" y="156" text-anchor="start">1</text>
+  <polyline class="edge" points="1800,80 1800,45 700,45 700,80" marker-end="url(#arrow)"/>
+  <text class="lb" x="1250" y="39" text-anchor="middle">BASED_AT</text>
+  <text class="mu" x="1808" y="72" text-anchor="start">0..*</text>
+  <text class="mu" x="708" y="72" text-anchor="start">1</text>
+  <polyline class="edge" points="600,420 600,266" marker-end="url(#arrow)"/>
+  <text class="lb" x="608" y="346" text-anchor="start">SERVED_BY</text>
+  <text class="mu" x="608" y="414" text-anchor="start">0..*</text>
+  <text class="mu" x="608" y="282" text-anchor="start">1</text>
+  <polyline class="edge" points="1300,460 1300,360 800,360 800,240 740,240" marker-end="url(#arrow)"/>
+  <text class="lb" x="1050" y="354" text-anchor="middle">PLANNED_AT</text>
+  <text class="mu" x="1308" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="746" y="256" text-anchor="start">1</text>
+  <polyline class="edge" points="1400,460 1400,230" marker-end="url(#arrow)"/>
+  <text class="lb" x="1408" y="346" text-anchor="start">DRIVEN_BY</text>
+  <text class="mu" x="1408" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="1408" y="248" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1500,460 1500,390 1700,390 1700,230" marker-end="url(#arrow)"/>
+  <text class="lb" x="1600" y="384" text-anchor="middle">USES</text>
+  <text class="mu" x="1508" y="452" text-anchor="start">0..*</text>
+  <text class="mu" x="1708" y="248" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1860,230 1860,460" marker-end="url(#arrow)"/>
+  <text class="lb" x="1868" y="346" text-anchor="start">REPORTED</text>
+  <text class="mu" x="1868" y="248" text-anchor="start">1</text>
+  <text class="mu" x="1868" y="452" text-anchor="start">0..*</text>
+  <polyline class="edge" points="460,536 340,536" marker-end="url(#arrow)"/>
+  <text class="lb" x="400" y="530" text-anchor="middle">HAS_COMPARTMENT</text>
+  <text class="mu" x="454" y="552" text-anchor="end">1</text>
+  <text class="mu" x="346" y="552" text-anchor="start">0..*</text>
+  <polyline class="edge" points="1260,560 740,560" marker-end="url(#arrow)"/>
+  <text class="lb" x="1180" y="554" text-anchor="middle">STOP</text>
+  <text class="mu" x="1254" y="576" text-anchor="end">0..*</text>
+  <text class="mu" x="746" y="576" text-anchor="start">0..*</text>
+  <polyline class="edge link" points="1000,514 1000,560"/>
+  <polyline class="edge" points="900,780 900,740 640,740 640,606" marker-end="url(#arrow)"/>
+  <text class="lb" x="770" y="734" text-anchor="middle">FROM</text>
+  <text class="mu" x="908" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="648" y="622" text-anchor="start">1</text>
+  <polyline class="edge" points="960,780 960,700 700,700 700,606" marker-end="url(#arrow)"/>
+  <text class="lb" x="830" y="694" text-anchor="middle">TO</text>
+  <text class="mu" x="968" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="708" y="622" text-anchor="start">1</text>
+  <polyline class="edge" points="520,780 520,606" marker-end="url(#arrow)"/>
+  <text class="lb" x="528" y="700" text-anchor="start">AT</text>
+  <text class="mu" x="528" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="528" y="622" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1100,780 1100,720 1340,720 1340,574" marker-end="url(#arrow)"/>
+  <text class="lb" x="1220" y="714" text-anchor="middle">ON_ROUTE</text>
+  <text class="mu" x="1108" y="772" text-anchor="start">0..*</text>
+  <text class="mu" x="1348" y="592" text-anchor="start">0..1</text>
+  <polyline class="edge" points="1260,860 1140,860" marker-end="url(#arrow)"/>
+  <text class="lb" x="1200" y="854" text-anchor="middle">SENT</text>
+  <text class="mu" x="1254" y="876" text-anchor="end">1</text>
+  <text class="mu" x="1146" y="876" text-anchor="start">0..*</text>
+  <polyline class="edge" points="1100,1020 1100,1100 1260,1100" marker-end="url(#arrow)"/>
+  <text class="lb" x="1180" y="1094" text-anchor="middle">PRICED_BY</text>
+  <text class="mu" x="1108" y="1040" text-anchor="start">0..*</text>
+  <text class="mu" x="1254" y="1116" text-anchor="end">1</text>
+  <polyline class="edge" points="860,870 740,870" marker-end="url(#arrow)"/>
+  <text class="lb" x="800" y="864" text-anchor="middle">HAS_EVENT</text>
+  <text class="mu" x="854" y="886" text-anchor="end">1</text>
+  <text class="mu" x="746" y="886" text-anchor="start">0..*</text>
+  <polyline class="edge" points="460,880 25,880 25,30 520,30 520,80" marker-end="url(#arrow)"/>
+  <text class="lb" x="33" y="460" text-anchor="start">AT</text>
+  <text class="mu" x="454" y="896" text-anchor="end">0..*</text>
+  <text class="mu" x="528" y="72" text-anchor="start">0..1</text>
+</svg>
