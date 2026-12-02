@@ -1,0 +1,233 @@
+# Test Application – Architecture
+
+A Python application (managed with **uv**) that loads the same dataset into the four DBMS, runs the [test scenarios](../use-cases/test-scenarios.md), measures execution time plus engine telemetry, and writes the results to files for the report. The databases run from [docker-compose.yml](../../docker-compose.yml), one at a time.
+
+---
+
+## 1. Goals
+
+1. **Adding a scenario = adding one file.** The file holds the scenario's metadata and its implementation for all four engines, side by side.
+2. **Every scenario runs on every engine.** The registry refuses to run a scenario that is missing an engine implementation, and `bench list` shows the coverage matrix.
+3. **Fair measurement.** Every engine gets the same parameters and data, the same timing boundaries, and the same warm-up.
+4. **Results are raw and append-only.** Every measured call is stored. Aggregation happens later, in the reporting step, so it can be changed without re-running the tests.
+5. **Correctness is checked.** Results from different engines are compared, not only timed.
+
+---
+
+## 2. Overview
+
+```
+            ┌──────────── bench (CLI, typer) ────────────┐
+            │  generate │ seed │ indexes │ run │ report   │
+            └─────┬─────┴──┬───┴────┬────┴──┬──┴────┬────┘
+                  │        │        │       │       │
+   ┌──────────────▼─┐  ┌───▼────────▼──┐ ┌──▼──────┐│
+   │ Data generator │  │ Engine adapters│ │ Runner  ││
+   │ (canonical     │  │ postgres       │ │ warm-up ││
+   │  dataset +     │─▶│ mariadb        │◀│ runs ×  ││
+   │  param pools)  │  │ mongo          │ │ iter.   ││
+   └───────┬────────┘  │ neo4j          │ │ timing  ││
+           │           │ schema/indexes │ └──┬──────┘│
+       data/<size>/    │ telemetry      │    │       │
+       (CSV, params)   │ explain        │ Scenario   │
+                       └────────────────┘ registry   │
+                                          (1 file /  │
+                                           scenario) │
+                                             │       ▼
+                                     results/<session>/ ──▶ report (CSV + charts)
+                                     meta.json, measurements.jsonl, plans/
+```
+
+---
+
+## 3. Components
+
+### 3.1 Engine adapters (`engines/`)
+
+One adapter per DBMS with the same interface:
+
+| Method | Purpose |
+|---|---|
+| `connect()` / `close()` | Open a connection with the same settings in every run (autocommit off, explicit commit). |
+| `create_schema()` / `drop_schema()` | Run the DDL from `schema/<engine>/`. |
+| `create_indexes()` / `drop_indexes()` | Switch between the "without indexes" and "with indexes" phases. The time taken to create the indexes is also recorded. |
+| `load(dataset)` | Bulk-load the canonical dataset (see 3.3). |
+| `telemetry_snapshot()` | Read server counters; the runner records the difference before vs after each call (see 5.2). |
+| `explain(query)` | Capture the query plan (`EXPLAIN` / `explain()` / `PROFILE`). |
+| `server_info()` | Version and configuration (buffer sizes), stored in the session metadata. |
+
+DDL and index definitions are kept as plain files (`schema/postgres/*.sql`, `schema/mariadb/*.sql`, `schema/mongo/*.py`, `schema/neo4j/*.cypher`) so they can be reviewed alongside [db-design.md](../infra/db/db-design.md).
+
+### 3.2 Scenarios (`scenarios/`)
+
+One module per scenario, registered with a decorator:
+
+```python
+@register
+class R1TrackShipment(Scenario):
+    id = "R1"
+    op = Op.READ
+    level = Level.EASY
+    title = "Track a shipment"
+    iterations = 100                # calls per run, each with different parameters
+
+    def postgres(self, db: SqlSession, p: Params) -> Rows:
+        return db.fetch_all(R1_SQL, p)
+
+    mariadb = postgres              # same SQL in both engines → share it explicitly
+
+    def mongo(self, db: MongoSession, p: Params) -> Rows:
+        doc = db["shipments"].find_one({"trackingNumber": p["tracking_number"]})
+        return [doc] if doc else []
+
+    def neo4j(self, db: Neo4jSession, p: Params) -> Rows:
+        return db.run(R1_CYPHER, p).data()
+
+    def normalize(self, rows: Rows) -> Canonical:
+        """Bring results from every engine to one form, so they can be compared."""
+```
+
+Rules:
+
+- An engine method contains **only the measured work**. It must fully consume its result (no lazy cursors left open) and commit its own transaction.
+- Optional hooks run **outside** the timer: `setup(params)` and `check(db, params)`. `check` reads the database back after a write to confirm the write happened.
+- The registry rejects a scenario that is missing an engine method, a level or an operation. `bench list` prints the matrix scenario × engine × level.
+- The hypothesis queries (Q1–Q3, variants A/B/C) use the same mechanism, but with their own index profiles (see step 11 of the [build plan](build-plan.md)).
+
+### 3.3 Data generator and loaders (`datagen/`)
+
+- **One deterministic generator** (fixed seed) writes a **canonical dataset** per size to `data/<size>/` as CSV files, one file per relational table. Every engine is loaded from these files, so all four hold the same data with the same ids.
+- **Loaders** use each engine's fastest bulk path: `COPY` (PostgreSQL), `LOAD DATA LOCAL INFILE` (MariaDB), `insert_many` with denormalised documents built from the CSVs (MongoDB), and `LOAD CSV` / `UNWIND` batches (Neo4j; the `data/` directory is mounted as the container's `/import`). Load time is recorded.
+- **Parameter pools**: the generator also writes `data/<size>/params/<scenario>.json`. Scenarios that change data get their **own dedicated targets** (e.g. D1 gets its own `CREATED` shipments, D5 its own `RETIRED` vehicles), so scenarios never interfere with each other. This implements the seeder requirements listed in [test-scenarios.md §8](../use-cases/test-scenarios.md#8-seeder-requirements).
+
+### 3.4 Runner (`runner.py`)
+
+For one engine and one dataset size, a **session** is:
+
+```
+for phase in [no_indexes, indexes]:
+    drop schema → create schema → load data → (phase == indexes: create indexes)
+    for scenario in order(reads, creates, updates, deletes):     # bulk deletes last
+        warm-up: W calls (not recorded)
+        for run in 1..R (R ≥ 3):
+            for iteration in 1..scenario.iterations:
+                params = next unused parameter set from the pool
+                setup → snapshot → ⏱ call engine method ⏱ → snapshot → check
+                append measurement to measurements.jsonl
+        capture query plan once (separate call, not timed)
+```
+
+**Same starting state without restoring data.** Each iteration and each run uses **disjoint** parameter sets (a different shipment, vehicle, route, or a different time slice for D2 / D3). This means no restore is needed between runs, which would be very slow for 10M records. The dataset is only rebuilt between the two index phases. Bulk deletes run last, so they do not change the data that other scenarios work on.
+
+**Timeout**: a per-scenario statement timeout (configurable). A call that times out is recorded with `status: "timeout"` and the remaining iterations of that run are skipped. This matters for the "without indexes" phase at 10M records.
+
+**Failure**: an exception is recorded with `status: "error"` and the message, and the session continues.
+
+---
+
+## 4. Timing Rules
+
+| Included in the measured time | Excluded |
+|---|---|
+| Sending the query, server execution, transferring and **fully reading** the result, commit | Opening the connection, choosing parameters, `setup`, `check`, telemetry snapshots, query plans |
+
+- Clock: `time.perf_counter_ns()`.
+- **Warm cache**: measurements are taken after the warm-up. Cold-cache measurements would need a container restart between calls; that is out of scope and is stated in the report.
+- The client is the same for every engine and runs on the same host, so client overhead is comparable. Each engine uses its official driver (see §7).
+
+---
+
+## 5. Telemetry
+
+### 5.1 Measured for every call (all engines)
+
+`wall_ms` (client time), `rows` (returned or affected), `status`.
+
+### 5.2 Engine-specific, read as the difference before vs after each call or from the driver
+
+| Engine | Source | Metrics |
+|---|---|---|
+| PostgreSQL | `pg_stat_database`, `pg_stat_statements` (requires `shared_preload_libraries`; a compose change in the telemetry step) | server execution time, `blks_hit` / `blks_read`, tuples read / returned / inserted / updated / deleted |
+| MariaDB | `SHOW SESSION STATUS`, `performance_schema` | `Handler_read_*`, `Innodb_rows_*`, `Innodb_buffer_pool_read_requests` / `_reads`, server execution time |
+| MongoDB | `explain("executionStats")` (plan step), `serverStatus` | `totalKeysExamined`, `totalDocsExamined`, `executionTimeMillis`, opcounters |
+| Neo4j | driver result summary, `PROFILE` (plan step) | `result_available_after`, `result_consumed_after` (server time), db hits, counters (nodes / relationships created and deleted) |
+
+Telemetry is stored as a free-form `server` object per measurement, because each engine reports different metrics. The report uses the common metrics for cross-engine comparisons and the engine-specific ones for the per-engine analysis.
+
+### 5.3 Per session
+
+Load time, index creation time, database size on disk (`pg_database_size`, `information_schema` sizes, `dbStats`, Neo4j store size).
+
+Container CPU and RAM (`docker stats`) can only be read on the host, because the devcontainer has no access to Docker. It is an optional host-side script (step 9).
+
+---
+
+## 6. Results Format
+
+**JSON Lines** (`.jsonl`) for raw measurements, one line per call:
+
+- appended line by line, so a crashed session loses at most one line and can be resumed;
+- telemetry differs per engine, and JSON stores nested, engine-specific objects without empty columns;
+- readable by `polars.read_ndjson` / `pandas.read_json(lines=True)` with no extra tooling;
+- plain text, easy to diff and inspect.
+
+CSV was rejected because engine-specific telemetry would need dozens of mostly-empty columns. Parquet was rejected because it cannot be appended to line by line. Aggregated results for the report (averages of runs, before vs after indexes) are generated from the JSONL as **CSV** plus charts in the reporting step.
+
+```
+results/<YYYYMMDD-HHMMSS>_<engine>_<size>/
+  meta.json              # git commit, engine version & config, image tag, CPU/RAM limits,
+                         # dataset size & seed, load time, index creation time, DB size
+  measurements.jsonl     # one line per measured call
+  plans/<scenario>_<phase>.json   # EXPLAIN / explain() / PROFILE output
+```
+
+Example line:
+
+```json
+{"session": "20261203-101500_postgres_medium", "engine": "postgres", "size": "medium",
+ "phase": "indexes", "scenario": "R1", "op": "read", "level": "easy",
+ "run": 2, "iteration": 17, "params_id": "R1-0217", "status": "ok",
+ "wall_ms": 0.842, "rows": 7, "digest": "9f1c…",
+ "server": {"exec_ms": 0.31, "blks_hit": 14, "blks_read": 0},
+ "ts": "2026-12-03T10:16:02.114Z"}
+```
+
+`digest` is a hash of `normalize(result)`. `bench verify` compares digests for the same `params_id` across engines; a mismatch means one implementation is wrong.
+
+---
+
+## 7. Technology
+
+| Area | Choice | Note |
+|---|---|---|
+| Python / project | Python 3.13, uv, `src/` layout, `uv.lock` committed | |
+| PostgreSQL driver | `psycopg[binary]` 3 | C implementation |
+| MariaDB driver | `mariadb` (official Connector/Python, C) | needs `libmariadb-dev` in the devcontainer. Alternative: `PyMySQL` (pure Python, no system dependency, but noticeably more client overhead). |
+| MongoDB driver | `pymongo` | |
+| Neo4j driver | `neo4j` + `neo4j-rust-ext` | the Rust extension speeds up result decoding |
+| CLI / config | `typer`, `pydantic-settings` (configured from env / `.env`, database hosts default to the compose service names) | |
+| Data generation | `faker` (`pl_PL`), `numpy` for large volumes | |
+| Reporting | `polars`, `matplotlib` | |
+| Quality | `pytest`, `ruff` | |
+
+---
+
+## 8. Repository Layout
+
+```
+pyproject.toml, uv.lock, .python-version
+src/dbbench/
+  cli.py            # bench …
+  config.py
+  model.py          # Engine, Op, Level, Measurement
+  engines/          # base.py, postgres.py, mariadb.py, mongo.py, neo4j.py
+  scenarios/        # base.py, registry.py, c1_register_customer.py, …, d6_remove_locker.py
+  datagen/          # generator.py, params.py, loaders/
+  runner.py
+  results.py        # JSONL writer, meta, verify
+  report/
+schema/             # postgres/, mariadb/, mongo/, neo4j/
+tests/
+data/               # generated datasets – gitignored
+results/            # measurements – gitignored (or committed final runs only)
+```
