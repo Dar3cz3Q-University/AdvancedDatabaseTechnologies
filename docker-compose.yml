@@ -13,12 +13,13 @@ services:
   postgres:
     <<: *limits
     profiles: [postgres]
-    image: postgis/postgis:18-3.6
+    # built locally (docker/postgres) – postgis/postgis has no arm64 images
+    build: docker/postgres
     environment:
       POSTGRES_USER: ${DB_USER:-adt}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-adt}
       POSTGRES_DB: ${DB_NAME:-parcels}
-    # postgis image runs CREATE EXTENSION postgis in POSTGRES_DB on first start
+    # CREATE EXTENSION postgis runs in POSTGRES_DB on first start
     command: >
       postgres
       -c timezone=UTC

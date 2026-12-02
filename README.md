@@ -1,1 +1,30 @@
 # AdvancedDatabaseTechnologies
+
+Comparison of CRUD performance in PostgreSQL + PostGIS, MariaDB, MongoDB and Neo4j.
+Documentation: [docs/](docs/) – test application: [docs/test-app/](docs/test-app/).
+
+## Prerequisites
+
+- Docker with Compose
+- [uv](https://docs.astral.sh/uv/)
+- MariaDB Connector/C (needed to build the `mariadb` driver; already installed in the devcontainer):
+  - Linux: `apt install libmariadb-dev`
+  - macOS: `brew install mariadb-connector-c` (and `MARIADB_CONFIG`, see Quick start)
+
+`.venv/` in the project directory belongs to the host. The devcontainer keeps its own
+environment in `/home/node/.venvs/dbbench` (`UV_PROJECT_ENVIRONMENT`), because both share
+the project directory and a Linux venv does not work on macOS (and vice versa).
+
+## Quick start
+
+```bash
+cp .env.example .env          # optional – defaults match docker-compose.yml
+# macOS only – lets the mariadb driver find Connector/C when it is built:
+export MARIADB_CONFIG="$(brew --prefix mariadb-connector-c)/bin/mariadb_config"
+uv sync
+./db.sh up postgres           # one database at a time: postgres | mariadb | mongo | neo4j
+uv run bench ping postgres
+./db.sh down postgres         # stops it and deletes its data
+```
+
+Inside the devcontainer, set `POSTGRES_HOST=postgres` (and the same for the other engines) in `.env`.

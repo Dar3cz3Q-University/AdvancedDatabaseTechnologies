@@ -22,7 +22,8 @@
         "esbenp.prettier-vscode",
         "eamodio.gitlens",
         "anthropic.claude-code",
-        "ms-python.vscode-pylance"
+        "ms-python.vscode-pylance",
+        "ms-python.python"
       ],
       "settings": {
         "editor.formatOnSave": true,
@@ -56,6 +57,7 @@
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
     "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "UV_PROJECT_ENVIRONMENT": "/home/node/.venvs/dbbench",
     "POWERLEVEL9K_DISABLE_GITSTATUS": "true"
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",

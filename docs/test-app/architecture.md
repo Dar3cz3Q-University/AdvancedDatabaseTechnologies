@@ -205,7 +205,7 @@ Example line:
 | MariaDB driver | `mariadb` (official Connector/Python, C) | needs `libmariadb-dev` in the devcontainer. Alternative: `PyMySQL` (pure Python, no system dependency, but noticeably more client overhead). |
 | MongoDB driver | `pymongo` | |
 | Neo4j driver | `neo4j` + `neo4j-rust-ext` | the Rust extension speeds up result decoding |
-| CLI / config | `typer`, `pydantic-settings` (configured from env / `.env`, database hosts default to the compose service names) | |
+| CLI / config | `typer`, `pydantic-settings` (configured from env / `.env`, shared with docker compose; database hosts default to `127.0.0.1`) | |
 | Data generation | `faker` (`pl_PL`), `numpy` for large volumes | |
 | Reporting | `polars`, `matplotlib` | |
 | Quality | `pytest`, `ruff` | |
@@ -217,7 +217,7 @@ Example line:
 ```
 pyproject.toml, uv.lock, .python-version
 src/dbbench/
-  cli.py            # bench …
+  main.py           # bench … (CLI)
   config.py
   model.py          # Engine, Op, Level, Measurement
   engines/          # base.py, postgres.py, mariadb.py, mongo.py, neo4j.py

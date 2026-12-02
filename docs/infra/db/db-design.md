@@ -8,7 +8,7 @@ Database versions, schemas and indexes for the four DBMS used in the project. Th
 
 | DBMS | Version | Docker image (proposed) | Rationale |
 |---|---|---|---|
-| **PostgreSQL + PostGIS** | PostgreSQL 18, PostGIS 3.6 | `postgis/postgis:18-3.6` | Mature, well-supported pair. PostgreSQL 19 went GA on 19 Nov 2026 and PostGIS 3.7 is very fresh – too new for a stable test setup. |
+| **PostgreSQL + PostGIS** | PostgreSQL 18, PostGIS 3.7 | built locally from `postgres:18-trixie` ([docker/postgres](../../../docker/postgres/Dockerfile)) | PostgreSQL 18 is mature; PostgreSQL 19 went GA on 19 Nov 2026 – too new for a stable test setup. PostGIS 3.7: the `postgis/postgis` images are amd64-only and the official build recipe now exists only for 3.7, so the image is built locally (native arm64) with the same recipe. |
 | **MariaDB** | 12.3 LTS | `mariadb:12.3` | Current LTS line (released May 2026, community support until June 2029). Native spatial types and `SPATIAL` indexes. |
 | **MongoDB** | 8.0 Community | `mongo:8.0` | Stable long-supported major; later 8.x releases are short-lived rapid releases. |
 | **Neo4j** | 2026.10 Community | `neo4j:2026.10-community` | Latest confirmed calendar release; Community Edition is free. Plugin: APOC (weighted shortest path). |
