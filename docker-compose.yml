@@ -1,0 +1,109 @@
+# Databases from docs/infra/db/db-design.md.
+# Each DBMS has its own profile – run ONE at a time so they don't compete for CPU/RAM:
+#   ./db.sh up postgres   →   run tests   →   ./db.sh down postgres
+# Every container gets the same resource limits (DB_CPUS / DB_MEMORY) and
+# the same ~2 GB buffer cache, so results are comparable.
+
+x-limits: &limits
+  cpus: ${DB_CPUS:-4}
+  mem_limit: ${DB_MEMORY:-6g}
+  restart: "no"
+
+services:
+  postgres:
+    <<: *limits
+    profiles: [postgres]
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_USER: ${DB_USER:-adt}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-adt}
+      POSTGRES_DB: ${DB_NAME:-parcels}
+    # postgis image runs CREATE EXTENSION postgis in POSTGRES_DB on first start
+    command: >
+      postgres
+      -c timezone=UTC
+      -c shared_buffers=2GB
+      -c effective_cache_size=4GB
+    shm_size: 1g
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mariadb:
+    <<: *limits
+    profiles: [mariadb]
+    image: mariadb:12.3
+    environment:
+      MARIADB_USER: ${DB_USER:-adt}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-adt}
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-adt}
+      MARIADB_DATABASE: ${DB_NAME:-parcels}
+    command: >
+      --default-time-zone=+00:00
+      --character-set-server=utf8mb4
+      --innodb-buffer-pool-size=2G
+    ports: ["${MARIADB_PORT:-3306}:3306"]
+    volumes: [mariadb-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mongo:
+    <<: *limits
+    profiles: [mongo]
+    image: mongo:8.0
+    # single-node replica set – needed for multi-document transactions (D4)
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "2"]
+    ports: ["${MONGO_PORT:-27017}:27017"]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      # initiates the replica set on first run, then reports healthy once PRIMARY
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status() } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}) }; quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  neo4j:
+    <<: *limits
+    profiles: [neo4j]
+    image: neo4j:2026.10-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-adt-neo4j}
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_initial__size: 2g
+      NEO4J_server_memory_heap_max__size: 2g
+      NEO4J_server_memory_pagecache_size: 2g
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes: [neo4j-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 20s
+
+volumes:
+  postgres-data:
+  mariadb-data:
+  mongo-data:
+  neo4j-data:
+
+# Joins the devcontainer's network so the test app inside it can reach the
+# databases by service name (postgres, mariadb, mongo, neo4j).
+networks:
+  default:
+    name: ${DB_NETWORK:-claude-mcp}
+    external: true
