@@ -25,6 +25,7 @@ Exact image tags (patch versions) are pinned when the environment is set up.
 - **Units** – SI: distance in metres (m), time in seconds (s), speed in metres per second (m/s), temperature in degrees Celsius (°C, SI derived unit). Angles (coordinates, heading) in degrees – accepted for use with SI and required by WGS-84.
 - **Coordinates** – WGS-84 (SRID 4326). Order: GeoJSON / WKT use **longitude, latitude**.
 - **Enumerations** – stored as strings (`VARCHAR` + `CHECK` in SQL) so that relational schemas are identical in both engines.
+- **Unique keys** – the same business keys are unique in every model, so writes pay the same uniqueness checks: customer e-mail, facility and locker code, tracking number, vehicle registration number, driver licence number (SQL `UNIQUE`, MongoDB unique index, Neo4j uniqueness constraint).
 
 ### 2.1 Type mapping
 
@@ -365,6 +366,10 @@ Each class is a table (stereotype `«table»`), attributes are columns with thei
 | Collection | Index | Supports |
 |---|---|---|
 | shipments | `{ trackingNumber: 1 }` unique (always present) | R1 |
+| customers | `{ email: 1 }` unique (always present) | C1 |
+| facilities, lockers | `{ code: 1 }` unique (always present) | C6 |
+| vehicles | `{ registrationNumber: 1 }` unique (always present) | – |
+| drivers | `{ licenseNumber: 1 }` unique (always present) | – |
 | shipments | `{ senderId: 1, createdAt: 1 }` | R2 |
 | shipments | `{ status: 1, updatedAt: 1 }` | R6, D3 |
 | shipments | `{ routeId: 1 }` | U2 |
@@ -442,7 +447,7 @@ Path between two lockers (R5):
 
 | Kind | Definition | Supports |
 |---|---|---|
-| Uniqueness constraint (always present) | `id` on every label; `Shipment.trackingNumber`; `Customer.email` | R1, lookups by id |
+| Uniqueness constraint (always present) | `id` on every label; `Shipment.trackingNumber`, `Customer.email`, `Facility.code`, `Locker.code`, `Vehicle.registrationNumber`, `Driver.licenseNumber` | R1, C1, C6, lookups by id |
 | Range index | `Shipment(status, updatedAt)`, `Shipment(createdAt)` | R2, R6, D3 |
 | Range index | `TrackingEvent(eventTime)` | R6 |
 | Range index | `GpsPosition(recordedAt)` | R4, D2 |

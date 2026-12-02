@@ -37,7 +37,7 @@
     <text class="nm" x="600" y="115">facilities</text>
     <line x1="460" y1="124" x2="740" y2="124"/>
     <text class="at" x="470" y="145">+_id : Int64</text>
-    <text class="at" x="470" y="163">+code : String</text>
+    <text class="at" x="470" y="163">+code : String «UK»</text>
     <text class="at" x="470" y="181">+facilityType : String</text>
     <text class="at" x="470" y="199">+name : String</text>
     <text class="at" x="470" y="217">+city : String</text>
@@ -53,7 +53,7 @@
     <text class="at" x="1270" y="145">+_id : Int64</text>
     <text class="at" x="1270" y="163">+firstName : String</text>
     <text class="at" x="1270" y="181">+lastName : String</text>
-    <text class="at" x="1270" y="199">+licenseNumber : String</text>
+    <text class="at" x="1270" y="199">+licenseNumber : String «UK»</text>
     <text class="at" x="1270" y="217">+depotId : Int64 «ref»</text>
     <text class="at" x="1270" y="235">+status : String</text>
   </g>
@@ -63,7 +63,7 @@
     <text class="nm" x="1800" y="115">vehicles</text>
     <line x1="1660" y1="124" x2="1940" y2="124"/>
     <text class="at" x="1670" y="145">+_id : Int64</text>
-    <text class="at" x="1670" y="163">+registrationNumber : String</text>
+    <text class="at" x="1670" y="163">+registrationNumber : String «UK»</text>
     <text class="at" x="1670" y="181">+vehicleType : String</text>
     <text class="at" x="1670" y="199">+capacityParcels : Int32</text>
     <text class="at" x="1670" y="217">+depotId : Int64 «ref»</text>
@@ -84,7 +84,7 @@
     <text class="nm" x="600" y="455">lockers</text>
     <line x1="460" y1="464" x2="740" y2="464"/>
     <text class="at" x="470" y="485">+_id : Int64</text>
-    <text class="at" x="470" y="503">+code : String</text>
+    <text class="at" x="470" y="503">+code : String «UK»</text>
     <text class="at" x="470" y="521">+depotId : Int64 «ref»</text>
     <text class="at" x="470" y="539">+city : String</text>
     <text class="at" x="470" y="557">+address : String</text>
@@ -179,7 +179,7 @@
     <text class="at" x="1270" y="881">+firstName : String</text>
     <text class="at" x="1270" y="899">+lastName : String</text>
     <text class="at" x="1270" y="917">+companyName : String [0..1]</text>
-    <text class="at" x="1270" y="935">+email : String</text>
+    <text class="at" x="1270" y="935">+email : String «UK»</text>
     <text class="at" x="1270" y="953">+phone : String</text>
     <text class="at" x="1270" y="971">+createdAt : Date</text>
   </g>
