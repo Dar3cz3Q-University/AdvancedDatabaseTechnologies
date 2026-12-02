@@ -1,3 +1,6 @@
+ARG UV_VERSION=0.9.5
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
 FROM node:20
 
 ARG TZ
@@ -25,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   jq \
   nano \
   python3-venv \
+  libmariadb-dev \
   vim \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
@@ -61,6 +65,9 @@ RUN python3 -m venv /opt/ansible-tools && \
   /opt/ansible-tools/bin/pip install --no-cache-dir ansible ansible-lint j2lint
 ENV PATH=$PATH:/opt/ansible-tools/bin
 
+# uv for the Python test application
+COPY --from=uv /uv /uvx /usr/local/bin/
+
 # Set up non-root user
 USER node
 
@@ -87,6 +94,10 @@ RUN sh -c "$(wget -O- https://github.com/deluan/zsh-in-docker/releases/download/
 
 # Install Claude
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
+
+# Python for the test application, installed at build time
+# (uv downloads Python from GitHub release assets, which the runtime firewall blocks)
+RUN uv python install 3.13
 
 
 # Copy and set up firewall script
