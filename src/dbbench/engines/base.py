@@ -167,9 +167,9 @@ class RecordingConnection:
     def cursor(self, *args, **kwargs) -> "_RecordingCursor":
         return _RecordingCursor(self._conn.cursor(*args, **kwargs), self.statements)
 
-    def execute(self, query, params=None, *args, **kwargs):  # psycopg's Connection.execute
-        self.statements.append((query, params))
-        return self._conn.execute(query, params, *args, **kwargs)
+    def execute(self, query, *args, **kwargs):  # psycopg's Connection.execute
+        self.statements.append((query, args[0] if args else None))
+        return self._conn.execute(query, *args, **kwargs)
 
     def __getattr__(self, name: str):
         return getattr(self._conn, name)
@@ -180,9 +180,9 @@ class _RecordingCursor:
         self._cursor = cursor
         self._statements = statements
 
-    def execute(self, query, params=None, *args, **kwargs):
-        self._statements.append((query, params))
-        result = self._cursor.execute(query, params, *args, **kwargs)
+    def execute(self, query, *args, **kwargs):  # arguments passed on as given
+        self._statements.append((query, args[0] if args else None))
+        result = self._cursor.execute(query, *args, **kwargs)
         return self if result is self._cursor else result  # psycopg returns the cursor
 
     def executemany(self, query, params_seq, *args, **kwargs):

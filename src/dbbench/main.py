@@ -106,11 +106,13 @@ ResultsOption = Annotated[Path, typer.Option(help="Directory with the session re
 @app.command("list")
 def list_scenarios() -> None:
     """Registered scenarios in run order (each has a method for every engine)."""
+    scenarios = registered_scenarios()
+    width = max(len(s.title) for s in scenarios)
     engines = " ".join(f"{e.value:<8}" for e in Engine)
-    typer.echo(f"{'id':<4} {'op':<7} {'level':<9} {'title':<34} {engines}")
-    for s in registered_scenarios():
+    typer.echo(f"{'id':<4} {'op':<7} {'level':<9} {'title':<{width}} {engines}")
+    for s in scenarios:
         marks = " ".join(f"{'✓':<8}" for _ in Engine)
-        typer.echo(f"{s.id:<4} {s.op:<7} {s.level:<9} {s.title:<34} {marks}")
+        typer.echo(f"{s.id:<4} {s.op:<7} {s.level:<9} {s.title:<{width}} {marks}")
 
 
 @app.command()

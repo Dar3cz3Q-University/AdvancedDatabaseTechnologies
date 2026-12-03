@@ -148,7 +148,7 @@ There are 2 scenarios per operation and level, so results can be compared both b
 ### D5 – Remove a retired vehicle with its GPS history
 - **Input**: id of a vehicle with status `RETIRED`.
 - **Operation**: delete the vehicle, which removes its GPS positions (about 10M / number of vehicles), and set `routes.vehicle_id` to `NULL`.
-- **MongoDB**: transaction with `deleteMany` on `gpsPositions`, `updateMany` on `routes` (`vehicleId: null`), then `deleteOne`. **Neo4j**: `DETACH DELETE` the vehicle and its `GpsPosition` nodes, in batches at the large size.
+- **All engines**: the GPS positions are deleted in batches of 10,000, each committed (see §3); SQL then deletes the vehicle (`ON DELETE SET NULL` clears `routes.vehicle_id`). **MongoDB**: `deleteMany` per batch, then a transaction with `updateMany` on `routes` (`$unset: vehicleId`, as optional fields are left out) and `deleteOne`. **Neo4j**: `DETACH DELETE` of the `GpsPosition` nodes with `CALL { … } IN TRANSACTIONS`, then of the vehicle.
 - **Indexes**: `gps_positions (vehicle_id, recorded_at)`.
 - **What it shows**: a medium-sized cascade over the largest table, and the cost of deleting many nodes and relationships in a graph.
 

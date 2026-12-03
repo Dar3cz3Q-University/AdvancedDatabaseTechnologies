@@ -10,7 +10,7 @@ from dbbench.engines.base import RecordingConnection
 from dbbench.model import Engine, Level, Op, Phase
 from dbbench.results import read_measurements, verify
 from dbbench.runner import RunConfig, run_session, server_metrics
-from dbbench.scenarios.base import sql_execute, sql_rows
+from dbbench.scenarios.base import bind, sql_in
 from dbbench.scenarios.registry import scenarios
 
 
@@ -167,17 +167,31 @@ def test_timeout_skips_the_rest_of_the_run(tmp_path, dataset_dir, monkeypatch):
 def test_recording_connection_records_what_a_scenario_sends():
     """sqlite3 has the same DB-API shape as psycopg / mariadb (named parameters differ)."""
     conn = RecordingConnection(sqlite3.connect(":memory:"))
-    sql_execute(conn, "CREATE TABLE t (id INTEGER)")
-    assert sql_execute(conn, "INSERT INTO t VALUES (:id)", {"id": 7}) == 1
-    assert sql_rows(conn, "SELECT id FROM t WHERE id = :id", {"id": 7}) == [{"id": 7}]
+    cur = conn.cursor()
+    cur.execute("CREATE TABLE t (id INTEGER)")
+    cur.execute("INSERT INTO t VALUES (:id)", {"id": 7})
+    assert cur.rowcount == 1
+    cur.execute("SELECT id FROM t WHERE id = :id", {"id": 7})
+    assert [d[0] for d in cur.description] == ["id"] and cur.fetchall() == [(7,)]
+    conn.commit()
     assert conn.statements[1:] == [
         ("INSERT INTO t VALUES (:id)", {"id": 7}),
         ("SELECT id FROM t WHERE id = :id", {"id": 7}),
     ]
 
 
-# rows a call returns (reads: at least) per scenario
-ROWS = {"R1": 1, "R4": 1, "C1": 1, "C4": 1, "U3": 1, "U5": 2, "D1": 1, "D6": 1}
+def test_bind_passes_only_the_parameters_a_statement_uses():
+    p = {"a": 1, "b": [1, 2], "c": {"x": 1}}
+    assert bind("SELECT %(a)s, %(a)s", p) == {"a": 1}
+    statuses = {"statuses": ["X", "Y"]}
+    assert sql_in(statuses, "statuses") == "%(statuses_0)s, %(statuses_1)s"
+    assert statuses["statuses_1"] == "Y"
+
+
+# rows a call returns: exactly, or at least (reads, and writes whose size varies)
+EXACT_ROWS = {"C1": 1, "C2": 2, "C4": 1, "U1": 2, "U3": 1, "U4": 2, "U5": 2, "D1": 1, "D4": 1,
+              "D6": 1}  # fmt: skip
+MIN_ROWS = {"R1": 1, "R2": 0, "R4": 1, "R6": 1, "C6": 25, "D5": 2}
 
 
 @pytest.mark.integration
@@ -194,9 +208,10 @@ def test_every_scenario_on_a_database(adapter, dataset_dir, tmp_path):
     assert len(lines) == 2 * sum(s.iterations for s in registered.values())
     assert [m for m in lines if m["status"] != "ok"] == []
     for m in lines:
-        scenario = registered[m["scenario"]]
-        expected = ROWS[scenario.id]
-        assert m["rows"] >= expected if scenario.op == Op.READ else m["rows"] == expected, m
+        if m["scenario"] in EXACT_ROWS:
+            assert m["rows"] == EXACT_ROWS[m["scenario"]], m
+        else:
+            assert m["rows"] >= MIN_ROWS[m["scenario"]], m
     assert all("exec_ms" in m["server"] for m in lines)
     report = verify([out])  # the same calls in both phases must give the same results
     assert report.ok, dict(report.mismatched)
