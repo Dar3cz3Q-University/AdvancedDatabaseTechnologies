@@ -5,6 +5,7 @@ import pytest
 from bson.decimal128 import Decimal128
 from neo4j.time import DateTime as Neo4jDateTime
 
+from dbbench.datagen.params import load_pool
 from dbbench.model import Level, Op
 from dbbench.results import canonical, digest
 from dbbench.scenarios.base import Scenario, snake_keys
@@ -16,6 +17,14 @@ def test_pilots_are_registered_in_run_order():
     assert {"C1", "R1"} <= set(ids)
     ops = [list(Op).index(s.op) for s in scenarios()]
     assert ops == sorted(ops)  # reads, creates, updates, deletes
+
+
+@pytest.mark.parametrize("scenario", scenarios(), ids=lambda s: s.id)
+def test_pool_is_large_enough_and_every_set_prepares(scenario, dataset_dir):
+    pool = load_pool(dataset_dir / "params", scenario.id)
+    assert len(pool) >= scenario.pool_needed(runs=3)
+    for params in pool:
+        scenario.setup({k: v for k, v in params.items() if k != "id"})
 
 
 def test_register_refuses_a_scenario_without_every_engine():

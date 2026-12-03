@@ -71,6 +71,19 @@ def sql_execute(conn, query: str, params: dict | None = None) -> int:
     return count
 
 
+def sql_transaction(conn, queries: list[str], params: dict) -> int:
+    """Several INSERT / UPDATE / DELETE in one transaction, all with the same parameters;
+    returns the total affected row count; commits once."""
+    cur = conn.cursor()
+    count = 0
+    for query in queries:
+        cur.execute(query, params)
+        count += cur.rowcount
+    cur.close()
+    conn.commit()
+    return count
+
+
 def snake(name: str) -> str:
     return "id" if name == "_id" else re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 

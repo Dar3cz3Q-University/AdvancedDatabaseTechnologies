@@ -11,6 +11,7 @@ from dbbench.model import Engine, Level, Op, Phase
 from dbbench.results import read_measurements, verify
 from dbbench.runner import RunConfig, run_session, server_metrics
 from dbbench.scenarios.base import sql_execute, sql_rows
+from dbbench.scenarios.registry import scenarios
 
 
 class FakeAdapter:
@@ -175,27 +176,38 @@ def test_recording_connection_records_what_a_scenario_sends():
     ]
 
 
+# rows a call returns (reads: at least) per scenario
+ROWS = {"R1": 1, "R4": 1, "C1": 1, "C4": 1, "U3": 1, "U5": 2, "D1": 1, "D6": 1}
+
+
 @pytest.mark.integration
-def test_pilot_scenarios_on_a_database(adapter, dataset_dir, tmp_path):
-    config = RunConfig(runs=1, scenario_ids=["R1", "C1"])
+def test_every_scenario_on_a_database(adapter, dataset_dir, tmp_path):
+    """All registered scenarios, one run: every call succeeds, both phases give the same
+    digests, telemetry and plans are recorded."""
+    config = RunConfig(runs=1)
     out = run_session(
         adapter.engine, dataset_dir.name, dataset_dir.parent, tmp_path, config,
         log=lambda *_: None,
     )  # fmt: skip
     lines = read_measurements(out)
-    assert len(lines) == 2 * 2 * 30
+    registered = {s.id: s for s in scenarios()}
+    assert len(lines) == 2 * sum(s.iterations for s in registered.values())
     assert [m for m in lines if m["status"] != "ok"] == []
-    assert {m["rows"] for m in lines if m["scenario"] == "C1"} == {1}
-    assert all(m["rows"] >= 1 for m in lines if m["scenario"] == "R1")
+    for m in lines:
+        scenario = registered[m["scenario"]]
+        expected = ROWS[scenario.id]
+        assert m["rows"] >= expected if scenario.op == Op.READ else m["rows"] == expected, m
     assert all("exec_ms" in m["server"] for m in lines)
+    report = verify([out])  # the same calls in both phases must give the same results
+    assert report.ok, dict(report.mismatched)
 
     meta = json.loads((out / "meta.json").read_text())
     assert "error" not in meta["server_settings"]
     for phase in Phase:
         storage = meta["phases"][phase]["storage"]
         assert "error" in storage or sum(storage.values()) > 0
-        for scenario in ("R1", "C1"):
+        for scenario in registered:
             plans = json.loads((out / "plans" / f"{scenario}_{phase}.json").read_text())
-            assert "error" not in plans and plans["statements"]
+            assert "error" not in plans and plans["statements"], plans
         r1 = json.loads((out / "plans" / f"R1_{phase}.json").read_text())
         assert all("plan" in s for s in r1["statements"]), r1["statements"]

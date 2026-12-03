@@ -373,9 +373,11 @@ Each class is a table (stereotype `«table»`), attributes are columns with thei
 | shipments | `{ senderId: 1, createdAt: 1 }` | R2 |
 | shipments | `{ status: 1, updatedAt: 1 }` | R6, D3 |
 | shipments | `{ routeId: 1 }` | U2 |
+| shipments | `{ sourceLockerId: 1 }`, `{ targetLockerId: 1 }` | D6, U6, R6 |
 | shipments | `{ "events.status": 1, "events.eventTime": 1 }` (multikey) | R6 |
 | lockers | `{ location: "2dsphere" }` | R3 |
 | lockers | `{ depotId: 1 }` | R6 |
+| routes | `{ "stops.lockerId": 1 }` (multikey) | D6 |
 | facilities | `{ location: "2dsphere" }` | – |
 | gpsPositions | `{ vehicleId: 1, recordedAt: 1 }` | R4, D5 |
 | gpsPositions | `{ recordedAt: 1 }` | D2 |

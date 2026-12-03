@@ -254,6 +254,4 @@ These scenarios rely on indexes that [db-design.md](../infra/db/db-design.md) do
 
 | DBMS | Index | Scenario |
 |---|---|---|
-| MongoDB | `shipments { sourceLockerId: 1 }`, `{ targetLockerId: 1 }` | D6, U6, R6 |
-| MongoDB | `routes { "stops.lockerId": 1 }` | D6 |
 | SQL, MongoDB | `routes (route_date, driver_id)`, `routes (route_date, vehicle_id)` – optional, `routes` grows by about depots × days | C5 |
