@@ -8,9 +8,12 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "faker>=40.69.0",
     "mariadb>=1.1.15",
     "neo4j>=6.4.1",
     "neo4j-rust-ext>=6.4.1.0",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "pymongo>=4.20.2",

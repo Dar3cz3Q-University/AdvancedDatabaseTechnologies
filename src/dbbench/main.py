@@ -1,9 +1,13 @@
 import time
+from enum import StrEnum
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from dbbench.config import Settings
+from dbbench.datagen.generator import generate as generate_dataset
+from dbbench.datagen.spec import DEFAULT_SEED, SIZES
 from dbbench.engines import get_adapter
 from dbbench.engines.base import EngineAdapter
 from dbbench.model import Engine
@@ -38,6 +42,27 @@ def ping(
         typer.secho(f"{engine:<9} OK    {version}  ({elapsed_ms:.0f} ms)", fg="green")
     if failed:
         raise typer.Exit(1)
+
+
+SizeName = StrEnum("SizeName", {name: name for name in SIZES})
+
+
+@app.command()
+def generate(
+    sizes: Annotated[
+        list[SizeName] | None, typer.Argument(help="Dataset sizes (default: all).")
+    ] = None,
+    seed: Annotated[int, typer.Option(help="Random seed.")] = DEFAULT_SEED,
+    out: Annotated[Path, typer.Option(help="Output directory.")] = Path("data"),
+) -> None:
+    """Write the canonical dataset (CSV) and parameter pools to <out>/<size>/."""
+    for size in sizes or list(SizeName):
+        start = time.perf_counter()
+        manifest = generate_dataset(SIZES[size], seed, out / size)
+        elapsed_s = time.perf_counter() - start
+        typer.echo(f"{size}: {out / size}  ({elapsed_s:.1f} s)")
+        for table, n in manifest["counts"].items():
+            typer.echo(f"  {table:<21} {n:>12,}")
 
 
 schema_app = typer.Typer(no_args_is_help=True, help="Schema: tables, collections, constraints.")

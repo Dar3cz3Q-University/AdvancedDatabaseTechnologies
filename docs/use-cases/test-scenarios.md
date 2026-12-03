@@ -16,7 +16,7 @@ Scenario IDs match the business analysis, so the index tables in db-design still
 
 The level describes how **logically** complex the operation is, not how fast it runs. An Easy scenario can still be expensive without the right index (see D6).
 
-The difficulty levels are separate from the **dataset sizes** (small / medium / large = 500k / 1M / 10M records). Each scenario runs on every dataset size.
+The difficulty levels are separate from the **dataset sizes** (small / medium / large = 500k / 1M / 10M GPS positions, with 50k / 100k / 1M shipments; see the [architecture](../test-app/architecture.md#33-data-generator-and-loaders-datagen)). Each scenario runs on every dataset size.
 
 ---
 
@@ -203,14 +203,14 @@ There are 2 scenarios per operation and level, so results can be compared both b
 - **What it shows**: one business operation that combines a spatial search, a bulk update and semi-structured data.
 
 ### D2 – Purge GPS positions older than N days
-- **Input**: a cutoff date chosen so that about 10% of `gps_positions` is deleted. Using the same percentage keeps dataset sizes comparable.
+- **Input**: a cutoff date. GPS positions cover 50 days and each call moves the cutoff one day forward, so it deletes the oldest remaining day: about 2% of `gps_positions`. The same share at every size keeps the sizes comparable, and successive calls never delete the same rows.
 - **Operation**: range delete on `recorded_at`, in batches of 10,000 (see [section 3](#3-execution-rules)).
 - **SQL**: `DELETE … WHERE recorded_at < ?` in batches. **MongoDB**: `deleteMany` (a TTL index would be the production choice, but it cannot be measured). **Neo4j**: `CALL { … DETACH DELETE … } IN TRANSACTIONS OF 10000 ROWS`.
 - **Indexes**: `gps_positions (recorded_at)`. Each other index on the table adds maintenance cost, so this scenario shows the write cost of indexes (hypothesis H1 in the requirements).
 - **What it shows**: mass deletion from the largest table.
 
 ### D3 – Archive picked-up shipments older than N months
-- **Input**: a cutoff chosen so that about 10% of shipments match `status = 'PICKED_UP' AND updated_at < cutoff`.
+- **Input**: a cutoff for `status = 'PICKED_UP' AND updated_at < cutoff`. Each call moves the cutoff 10 days forward, so it deletes the picked-up shipments of the next 10 days of the 18-month history: about 2% of shipments.
 - **Operation**: delete the matching shipments; their tracking events (about 6 per shipment) are removed by the cascade. Exporting to an archive is out of scope; only the delete is measured.
 - **SQL**: batched `DELETE` + `CASCADE` to `tracking_events`. **MongoDB**: `deleteMany` (events are embedded, so there is no cascade). **Neo4j**: batched `DETACH DELETE` of each shipment and its event nodes.
 - **Indexes**: `shipments (status, updated_at)`, `tracking_events (shipment_id, …)` for the cascade.

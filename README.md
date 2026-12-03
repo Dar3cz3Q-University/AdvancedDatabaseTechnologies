@@ -22,6 +22,7 @@ cp .env.example .env          # optional – defaults match docker-compose.yml
 # macOS only – lets the mariadb driver find Connector/C when it is built:
 export MARIADB_CONFIG="$(brew --prefix mariadb-connector-c)/bin/mariadb_config"
 uv sync
+uv run bench generate small   # dataset + parameter pools in data/small/ (small | medium | large)
 ./db.sh up postgres           # one database at a time: postgres | mariadb | mongo | neo4j
 uv run bench ping postgres
 ./db.sh down postgres         # stops it and deletes its data

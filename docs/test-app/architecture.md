@@ -100,6 +100,35 @@ Rules:
 - **Loaders** use each engine's fastest bulk path: `COPY` (PostgreSQL), `LOAD DATA LOCAL INFILE` (MariaDB), `insert_many` with denormalised documents built from the CSVs (MongoDB), and `LOAD CSV` / `UNWIND` batches (Neo4j; the `data/` directory is mounted as the container's `/import`). Load time is recorded.
 - **Parameter pools**: the generator also writes `data/<size>/params/<scenario>.json`. Scenarios that change data get their **own dedicated targets** (e.g. D1 gets its own `CREATED` shipments, D5 its own `RETIRED` vehicles), so scenarios never interfere with each other. This implements the seeder requirements listed in [test-scenarios.md §8](../use-cases/test-scenarios.md#8-seeder-requirements).
 
+`bench generate [small|medium|large] [--seed 42] [--out data]` writes, per size:
+
+```
+data/<size>/
+  <table>.csv            # 13 files, ids 1..n in every table
+  params/<scenario>.json # 24 pools, one parameter set per measured call
+  manifest.json          # size, seed, END, row counts, pool sizes
+```
+
+**Sizes.** The size is the number of GPS positions (the largest table, as in the hypothesis). Shipments are a tenth of it; the other tables follow from the shipments. The facility network (25 depots, 4 hubs) is the same in every size.
+
+| Table | small | medium | large |
+|---|---|---|---|
+| gps_positions | 500,000 | 1,000,000 | 10,000,000 |
+| shipments | 50,000 | 100,000 | 1,000,000 |
+| tracking_events (~6.6 per shipment) | ~330,000 | ~660,000 | ~6,900,000 |
+| customers (shipments / 20) | 2,500 | 5,000 | 50,000 |
+| lockers (shipments / 50), compartments (~30 per locker) | 1,000 / ~30,000 | 2,000 / ~60,000 | 20,000 / ~600,000 |
+| vehicles per depot (drivers: one more) | 4 | 4 | 20 |
+| GPS positions per vehicle and day | 100 | 200 | 400 |
+
+The large size takes about 25 s and 3 GB of RAM to generate and 1.4 GB on disk.
+
+**Time line.** The dataset's "now" (`END`) is fixed at 2026-12-01 12:00 UTC, so the same seed always gives the same files. Shipments are created during the 540 days before `END` and run through the status flow (2% cancelled, 3% expired and returned); a shipment's status is its last event before `END`. GPS positions cover the 50 full days before `END`; routes exist from 50 days before to 14 days after it (COMPLETED / IN_PROGRESS today / PLANNED). Writes in the pools happen after `END`.
+
+**CSV format** (the loaders rely on it): header row, comma separator, `"` quoting, UTF-8; an empty unquoted field is NULL; timestamps `YYYY-MM-DD HH:MM:SS` in UTC; dates `YYYY-MM-DD`; JSON columns (`details`, `telemetry`) as JSON text. `location` is not stored: loaders build the point from `longitude` / `latitude`.
+
+**Pools.** Each parameter set has an `id` (`R1-0001`, …), used as `params_id` in the results. Values use the SQL column names; times are ISO 8601 UTC. Pools have 100 sets, except the heavy scenarios (C3 16, D2 8, D3 8, D5 8, D6 40, U2 16, U6 40); the runner's warm-up + runs × iterations must fit in the pool. Records that scenarios insert get **fresh ids** from the pool (after the last id of each table), so every engine inserts the same ids. C3 stores only the recipe of its 10,000-row batch; `expand_gps_batch()` rebuilds the rows. D2 and D3 move the cutoff forward with every call, so each call deletes a new slice of about 2%.
+
 ### 3.4 Runner (`runner.py`)
 
 For one engine and one dataset size, a **session** is:
@@ -206,7 +235,7 @@ Example line:
 | MongoDB driver | `pymongo` | |
 | Neo4j driver | `neo4j` + `neo4j-rust-ext` | the Rust extension speeds up result decoding |
 | CLI / config | `typer`, `pydantic-settings` (configured from env / `.env`, shared with docker compose; database hosts default to `127.0.0.1`) | |
-| Data generation | `faker` (`pl_PL`), `numpy` for large volumes | |
+| Data generation | `faker` (`pl_PL`) for small pools of names and addresses, `numpy` for the volumes, `polars` for writing CSV | |
 | Reporting | `polars`, `matplotlib` | |
 | Quality | `pytest`, `ruff` | |
 
@@ -222,7 +251,8 @@ src/dbbench/
   model.py          # Engine, Op, Level, Measurement
   engines/          # base.py, postgres.py, mariadb.py, mongo.py, neo4j.py
   scenarios/        # base.py, registry.py, c1_register_customer.py, …, d6_remove_locker.py
-  datagen/          # generator.py, params.py, loaders/
+  datagen/          # spec.py (sizes, time line), world.py (cities, facility network), tables.py,
+                    # params.py (pools), generator.py, loaders/
   runner.py
   results.py        # JSONL writer, meta, verify
   report/
