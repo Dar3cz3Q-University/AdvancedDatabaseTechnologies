@@ -1,6 +1,15 @@
+from pathlib import Path
+
 import mariadb
 
-from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, split_statements
+from dbbench.datagen.files import TABLES, csv_path
+from dbbench.engines.base import (
+    INDEX_PREFIX,
+    EngineAdapter,
+    SchemaObjects,
+    split_statements,
+    stopwatch,
+)
 from dbbench.model import Engine
 
 
@@ -16,6 +25,7 @@ class MariaDbAdapter(EngineAdapter):
             password=s.db_password,
             database=s.db_name,
             connect_timeout=s.connect_timeout_s,
+            local_infile=True,  # LOAD DATA LOCAL INFILE reads the CSV on the client side
         )
 
     def close(self) -> None:
@@ -49,6 +59,26 @@ class MariaDbAdapter(EngineAdapter):
             indexes={index for _, index in self._indexes_by_table()},
         )
 
+    def load(self, directory: Path) -> dict[str, float]:
+        times: dict[str, float] = {}
+        cur = self.conn.cursor()
+        for table in TABLES:
+            with stopwatch(times, table):
+                cur.execute(load_data_statement(csv_path(directory, table), table))
+                # read before COMMIT, which clears them; e.g. a truncated value
+                cur.execute("SHOW WARNINGS LIMIT 5")
+                warnings = cur.fetchall()
+                if warnings:
+                    raise RuntimeError(f"LOAD DATA {table}: {warnings}")
+                self.conn.commit()
+        cur.close()
+        with stopwatch(times, "analyze"):
+            self._query("ANALYZE TABLE " + ", ".join(f"`{t}`" for t in TABLES))
+        return times
+
+    def counts(self) -> dict[str, int]:
+        return {t: self._query(f"SELECT COUNT(*) FROM `{t}`")[0][0] for t in TABLES}
+
     def _indexes_by_table(self) -> list[tuple[str, str]]:
         return self._query(
             "SELECT DISTINCT table_name, index_name FROM information_schema.statistics"
@@ -72,3 +102,21 @@ class MariaDbAdapter(EngineAdapter):
             cur.execute(statement)
         cur.close()
         self.conn.commit()
+
+
+def load_data_statement(path: Path, table: str) -> str:
+    """LOAD DATA for one CSV file (format: datagen/generator.py). Every field goes through a
+    user variable: an empty field becomes NULL, `location` (WKT) becomes a point in SRID 4326."""
+    with open(path, encoding="utf-8") as f:
+        columns = f.readline().strip().split(",")
+    assignments = ", ".join(
+        f"`{c}` = ST_GeomFromText(@{c}, 4326)" if c == "location" else f"`{c}` = NULLIF(@{c}, '')"
+        for c in columns
+    )
+    file = str(path.resolve()).replace("\\", "\\\\").replace("'", "\\'")
+    return (
+        f"LOAD DATA LOCAL INFILE '{file}' INTO TABLE `{table}` CHARACTER SET utf8mb4"
+        " FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' ESCAPED BY ''"
+        " LINES TERMINATED BY '\\n' IGNORE 1 LINES"
+        f" ({', '.join('@' + c for c in columns)}) SET {assignments}"
+    )

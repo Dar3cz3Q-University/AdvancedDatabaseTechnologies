@@ -1,4 +1,7 @@
+import time
 from abc import ABC, abstractmethod
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -18,6 +21,14 @@ def split_statements(text: str) -> list[str]:
     return [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
 
 
+@contextmanager
+def stopwatch(times: dict[str, float], key: str) -> Generator[None]:
+    """Adds the seconds spent in the block to times[key]."""
+    start = time.perf_counter()
+    yield
+    times[key] = times.get(key, 0.0) + time.perf_counter() - start
+
+
 @dataclass(frozen=True)
 class SchemaObjects:
     structures: set[str]
@@ -27,7 +38,7 @@ class SchemaObjects:
 
 
 class EngineAdapter(ABC):
-    """Connection to one DBMS. Later steps add loading, telemetry and explain."""
+    """Connection to one DBMS. Later steps add telemetry and explain."""
 
     engine: Engine
 
@@ -62,6 +73,16 @@ class EngineAdapter(ABC):
 
     @abstractmethod
     def schema_objects(self) -> SchemaObjects: ...
+
+    @abstractmethod
+    def load(self, directory: Path) -> dict[str, float]:
+        """Bulk-load the dataset in `directory` (data/<size>/) into the empty schema.
+        Returns the seconds per step (table, collection or post-load statistics)."""
+
+    @abstractmethod
+    def counts(self) -> dict[str, int]:
+        """Rows per SQL table name; embedded arrays (MongoDB) and relationships (Neo4j)
+        count as the table they replace, so the result compares with manifest.json."""
 
     def schema_file(self, name: str) -> Path:
         return SCHEMA_DIR / self.engine / name

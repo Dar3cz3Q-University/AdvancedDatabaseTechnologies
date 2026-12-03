@@ -1,10 +1,21 @@
+from pathlib import Path
+
 from neo4j import GraphDatabase
 
-from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, split_statements
+from dbbench.datagen.files import TABLES, read_table
+from dbbench.engines.base import (
+    INDEX_PREFIX,
+    EngineAdapter,
+    SchemaObjects,
+    split_statements,
+    stopwatch,
+)
+from dbbench.engines.neo4j_load import LOAD, NODE_LABEL, RELATIONSHIP_TYPE
 from dbbench.model import Engine
 
 # Index population runs in the background; wait at most this long for it to finish.
 AWAIT_INDEXES_S = 3600
+LOAD_BATCH = 10_000  # rows per transaction
 
 
 class Neo4jAdapter(EngineAdapter):
@@ -54,6 +65,30 @@ class Neo4jAdapter(EngineAdapter):
             structures=self._names("SHOW CONSTRAINTS YIELD name RETURN name"),
             indexes=self._index_names(),
         )
+
+    def load(self, directory: Path) -> dict[str, float]:
+        """UNWIND batches sent from the client: no file has to be on the server, and the CSV
+        types (datetimes in UTC, dates, numbers) arrive as Cypher types. Reading the file is
+        not timed."""
+        times: dict[str, float] = {}
+        for table in TABLES:
+            frame = read_table(directory, table).drop("location", strict=False)
+            with stopwatch(times, table):
+                for offset in range(0, frame.height, LOAD_BATCH):
+                    rows = frame.slice(offset, LOAD_BATCH).to_dicts()
+                    self.driver.execute_query(LOAD[table], {"rows": rows})
+        return times
+
+    def counts(self) -> dict[str, int]:
+        result = {}
+        for table in TABLES:
+            if table in RELATIONSHIP_TYPE:
+                query = f"MATCH ()-[r:{RELATIONSHIP_TYPE[table]}]->() RETURN count(r) AS n"
+            else:
+                query = f"MATCH (n:{NODE_LABEL[table]}) RETURN count(n) AS n"
+            records, _, _ = self.driver.execute_query(query)
+            result[table] = records[0]["n"]
+        return result
 
     def _index_names(self) -> set[str]:
         return self._names(

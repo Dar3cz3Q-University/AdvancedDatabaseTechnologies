@@ -4,14 +4,14 @@ from datetime import date
 
 import polars as pl
 import pytest
+from conftest import TEST_SEED, TEST_SIZE
 
+from dbbench.datagen.files import SCHEMA, read_table
 from dbbench.datagen.generator import generate
 from dbbench.datagen.params import expand_gps_batch, load_pool
-from dbbench.datagen.spec import TODAY, Size, pool_size
+from dbbench.datagen.spec import TODAY, pool_size
 
-# Same shape as "small", but only 4 GPS positions per vehicle and day, so it runs in seconds.
-SIZE = Size("test", shipments=50_000, vehicles_per_depot=4, gps_per_vehicle_day=4)
-SEED = 7
+SIZE, SEED = TEST_SIZE, TEST_SEED
 SCENARIOS = {f"{op}{i}" for op in "CRUD" for i in range(1, 7)}
 
 FOREIGN_KEYS = {
@@ -39,10 +39,8 @@ FOREIGN_KEYS = {
 
 
 @pytest.fixture(scope="module")
-def out(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("data") / "test"
-    generate(SIZE, SEED, directory)
-    return directory
+def out(dataset_dir):
+    return dataset_dir
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +74,15 @@ def test_row_counts(out, t):
     assert t["gps_positions"].height == SIZE.gps_positions
     for name, frame in t.items():
         assert frame["id"].to_list() == list(range(1, frame.height + 1)), name
+
+
+def test_files_match_the_schema(out):
+    for table, columns in SCHEMA.items():
+        frame = read_table(out, table)
+        assert frame.columns == list(columns), table
+    gps = read_table(out, "gps_positions").row(0, named=True)
+    assert gps["location"] == f"POINT({gps['longitude']} {gps['latitude']})"
+    assert gps["recorded_at"].tzinfo is not None
 
 
 def test_foreign_keys(t):

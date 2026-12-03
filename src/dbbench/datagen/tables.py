@@ -117,6 +117,13 @@ def ts(values) -> pl.Series:
     return pl.from_epoch(pl.Series(np.asarray(values, np.int64)), "s")
 
 
+def with_location(frame: pl.DataFrame) -> pl.DataFrame:
+    """Adds `location` as WKT `POINT(longitude latitude)` after `longitude`, so the SQL
+    loaders can fill their spatial column straight from the file."""
+    point = frame.select(location=pl.format("POINT({} {})", "longitude", "latitude")).to_series()
+    return frame.insert_column(frame.columns.index("longitude") + 1, point)
+
+
 def null_where(series: pl.Series, mask: np.ndarray) -> pl.Series:
     return series.scatter(np.flatnonzero(mask), None)
 
@@ -153,17 +160,19 @@ def build(size: Size, seed: int) -> Dataset:
 
 def _facilities(ds: Dataset, facilities: list[world.Facility]) -> None:
     r = rng(ds.seed, "facilities")
-    ds.tables["facilities"] = pl.DataFrame(
-        {
-            "id": [f.id for f in facilities],
-            "code": [f.code for f in facilities],
-            "facility_type": [f.facility_type for f in facilities],
-            "name": [f.name for f in facilities],
-            "city": [f.city.name for f in facilities],
-            "address": ds.names.address(r, len(facilities)),
-            "latitude": [round(f.lat, 6) for f in facilities],
-            "longitude": [round(f.lon, 6) for f in facilities],
-        }
+    ds.tables["facilities"] = with_location(
+        pl.DataFrame(
+            {
+                "id": [f.id for f in facilities],
+                "code": [f.code for f in facilities],
+                "facility_type": [f.facility_type for f in facilities],
+                "name": [f.name for f in facilities],
+                "city": [f.city.name for f in facilities],
+                "address": ds.names.address(r, len(facilities)),
+                "latitude": [round(f.lat, 6) for f in facilities],
+                "longitude": [round(f.lon, 6) for f in facilities],
+            }
+        )
     )
     links = world.connections(facilities)
     ds.tables["facility_connections"] = pl.DataFrame(
@@ -212,18 +221,20 @@ def _lockers(ds: Dataset) -> None:
     d6 = np.sort(r.choice(ids[n_dep:], pool_size("D6"), replace=False))  # not the 1st per depot
     status[d6 - 1] = "INACTIVE"
     ds.reserved["D6"] = d6
-    ds.tables["lockers"] = pl.DataFrame(
-        {
-            "id": ids,
-            "code": [f"{CITIES[d].code}{i:05d}" for d, i in zip(depot, ids, strict=True)],
-            "depot_id": depot + 1,  # depots have ids 1–25 in CITIES order
-            "city": [CITIES[d].name for d in depot],
-            "address": ds.names.address(r, n),
-            "latitude": lat.round(6),
-            "longitude": lon.round(6),
-            "status": status,
-            "created_at": ts(HISTORY_START_TS - r.integers(DAY_S, 3 * 365 * DAY_S, n)),
-        }
+    ds.tables["lockers"] = with_location(
+        pl.DataFrame(
+            {
+                "id": ids,
+                "code": [f"{CITIES[d].code}{i:05d}" for d, i in zip(depot, ids, strict=True)],
+                "depot_id": depot + 1,  # depots have ids 1–25 in CITIES order
+                "city": [CITIES[d].name for d in depot],
+                "address": ds.names.address(r, n),
+                "latitude": lat.round(6),
+                "longitude": lon.round(6),
+                "status": status,
+                "created_at": ts(HISTORY_START_TS - r.integers(DAY_S, 3 * 365 * DAY_S, n)),
+            }
+        )
     )
 
 
@@ -639,7 +650,7 @@ def gps_frame(
         [pl.lit('{"fuelLevel": '), fuel_s, pl.lit(', "cargoTemperatureC": '), temp_s, pl.lit("}")]
     )
     is_truck = pl.Series(np.repeat(truck, points)[order])
-    return pl.DataFrame(
+    frame = pl.DataFrame(
         {
             "id": np.arange(first_id, first_id + v * points),
             "vehicle_id": np.repeat(vehicle_ids, points)[order],
@@ -651,6 +662,7 @@ def gps_frame(
             "telemetry": pl.select(pl.when(is_truck).then(lorry).otherwise(van)).to_series(),
         }
     )
+    return with_location(frame)
 
 
 def vehicle_positions(ds: Dataset) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:

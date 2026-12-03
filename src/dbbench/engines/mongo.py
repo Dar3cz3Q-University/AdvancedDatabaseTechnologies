@@ -1,8 +1,10 @@
 import json
+from pathlib import Path
 
 from pymongo import MongoClient
 
-from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects
+from dbbench.engines import mongo_docs
+from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, stopwatch
 from dbbench.model import Engine
 
 
@@ -54,6 +56,29 @@ class MongoAdapter(EngineAdapter):
             structures=set(self.db.list_collection_names()),
             indexes={index for _, index in self._indexes_by_collection()},
         )
+
+    def load(self, directory: Path) -> dict[str, float]:
+        """insert_many in batches of documents built from the CSV files (reading the files
+        and joining child tables is not timed; building the dicts is)."""
+        times: dict[str, float] = {}
+        for name, frame in mongo_docs.collections(directory):
+            with stopwatch(times, name):
+                for documents in mongo_docs.batches(frame):
+                    self.db[name].insert_many(documents)
+        return times
+
+    def counts(self) -> dict[str, int]:
+        result = {}
+        for table, (collection, field) in mongo_docs.TABLE_LOCATION.items():
+            if field is None:
+                result[table] = self.db[collection].count_documents({})
+                continue
+            size = {"$size": {"$ifNull": [f"${field}", []]}}
+            total = list(
+                self.db[collection].aggregate([{"$group": {"_id": None, "n": {"$sum": size}}}])
+            )
+            result[table] = total[0]["n"] if total else 0
+        return result
 
     def _indexes_by_collection(self) -> list[tuple[str, str]]:
         return [

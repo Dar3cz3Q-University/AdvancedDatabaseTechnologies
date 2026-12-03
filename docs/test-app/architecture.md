@@ -51,7 +51,8 @@ One adapter per DBMS with the same interface:
 | `connect()` / `close()` | Open a connection with the same settings in every run (autocommit off, explicit commit). |
 | `create_schema()` / `drop_schema()` | Run the DDL from `schema/<engine>/`. |
 | `create_indexes()` / `drop_indexes()` | Switch between the "without indexes" and "with indexes" phases. The time taken to create the indexes is also recorded. |
-| `load(dataset)` | Bulk-load the canonical dataset (see 3.3). |
+| `load(directory)` | Bulk-load the canonical dataset from `data/<size>/` (see 3.3). Returns the time per table / collection. |
+| `counts()` | Rows per SQL table name; embedded arrays (MongoDB) and relationships (Neo4j) count as the table they replace, so the result compares with `manifest.json`. |
 | `telemetry_snapshot()` | Read server counters; the runner records the difference before vs after each call (see 5.2). |
 | `explain(query)` | Capture the query plan (`EXPLAIN` / `explain()` / `PROFILE`). |
 | `server_info()` | Version and configuration (buffer sizes), stored in the session metadata. |
@@ -97,7 +98,13 @@ Rules:
 ### 3.3 Data generator and loaders (`datagen/`)
 
 - **One deterministic generator** (fixed seed) writes a **canonical dataset** per size to `data/<size>/` as CSV files, one file per relational table. Every engine is loaded from these files, so all four hold the same data with the same ids.
-- **Loaders** use each engine's fastest bulk path: `COPY` (PostgreSQL), `LOAD DATA LOCAL INFILE` (MariaDB), `insert_many` with denormalised documents built from the CSVs (MongoDB), and `LOAD CSV` / `UNWIND` batches (Neo4j; the `data/` directory is mounted as the container's `/import`). Load time is recorded.
+- **Loaders** use each engine's bulk path. All of them read the files on the client side, so no file has to be on the database server:
+  - PostgreSQL: `COPY … FROM STDIN (FORMAT csv)`, then the identity sequences are moved past the loaded ids and `VACUUM (ANALYZE)` runs;
+  - MariaDB: `LOAD DATA LOCAL INFILE` (every field through a user variable: empty → NULL, WKT → point), any warning stops the load, then `ANALYZE TABLE`;
+  - MongoDB: `insert_many` in batches of 10,000 documents built from the CSVs with polars (child tables embedded, `id` → `_id`, GeoJSON points, `Decimal128` money, JSON text → embedded documents, NULL fields left out);
+  - Neo4j: `UNWIND $rows` batches of 10,000 rows per transaction, nodes matched by `id` through the uniqueness constraints.
+
+  `bench seed <engine> <size>` drops and recreates the schema (without test-phase indexes), loads the data, prints the time per step and checks `counts()` against `manifest.json`.
 - **Parameter pools**: the generator also writes `data/<size>/params/<scenario>.json`. Scenarios that change data get their **own dedicated targets** (e.g. D1 gets its own `CREATED` shipments, D5 its own `RETIRED` vehicles), so scenarios never interfere with each other. This implements the seeder requirements listed in [test-scenarios.md §8](../use-cases/test-scenarios.md#8-seeder-requirements).
 
 `bench generate [small|medium|large] [--seed 42] [--out data]` writes, per size:
@@ -125,7 +132,7 @@ The large size takes about 25 s and 3 GB of RAM to generate and 1.4 GB on disk.
 
 **Time line.** The dataset's "now" (`END`) is fixed at 2026-12-01 12:00 UTC, so the same seed always gives the same files. Shipments are created during the 540 days before `END` and run through the status flow (2% cancelled, 3% expired and returned); a shipment's status is its last event before `END`. GPS positions cover the 50 full days before `END`; routes exist from 50 days before to 14 days after it (COMPLETED / IN_PROGRESS today / PLANNED). Writes in the pools happen after `END`.
 
-**CSV format** (the loaders rely on it): header row, comma separator, `"` quoting, UTF-8; an empty unquoted field is NULL; timestamps `YYYY-MM-DD HH:MM:SS` in UTC; dates `YYYY-MM-DD`; JSON columns (`details`, `telemetry`) as JSON text. `location` is not stored: loaders build the point from `longitude` / `latitude`.
+**CSV format** (the loaders rely on it): header row, comma separator, `"` quoting, UTF-8; an empty unquoted field is NULL; timestamps `YYYY-MM-DD HH:MM:SS` in UTC; dates `YYYY-MM-DD`; JSON columns (`details`, `telemetry`) as JSON text. `location` as WKT `POINT(longitude latitude)` (SRID 4326), next to the numeric `latitude` / `longitude`, so the SQL loaders fill the spatial column straight from the file. Column types: `datagen/files.py`.
 
 **Pools.** Each parameter set has an `id` (`R1-0001`, …), used as `params_id` in the results. Values use the SQL column names; times are ISO 8601 UTC. Pools have 100 sets, except the heavy scenarios (C3 16, D2 8, D3 8, D5 8, D6 40, U2 16, U6 40); the runner's warm-up + runs × iterations must fit in the pool. Records that scenarios insert get **fresh ids** from the pool (after the last id of each table), so every engine inserts the same ids. C3 stores only the recipe of its 10,000-row batch; `expand_gps_batch()` rebuilds the rows. D2 and D3 move the cutoff forward with every call, so each call deletes a new slice of about 2%.
 
@@ -249,10 +256,10 @@ src/dbbench/
   main.py           # bench … (CLI)
   config.py
   model.py          # Engine, Op, Level, Measurement
-  engines/          # base.py, postgres.py, mariadb.py, mongo.py, neo4j.py
+  engines/          # base.py, postgres.py, mariadb.py, mongo.py (+ mongo_docs.py), neo4j.py (+ neo4j_load.py)
   scenarios/        # base.py, registry.py, c1_register_customer.py, …, d6_remove_locker.py
   datagen/          # spec.py (sizes, time line), world.py (cities, facility network), tables.py,
-                    # params.py (pools), generator.py, loaders/
+                    # params.py (pools), generator.py, files.py (CSV column types, readers)
   runner.py
   results.py        # JSONL writer, meta, verify
   report/

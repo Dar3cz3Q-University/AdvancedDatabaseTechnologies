@@ -25,6 +25,7 @@ uv sync
 uv run bench generate small   # dataset + parameter pools in data/small/ (small | medium | large)
 ./db.sh up postgres           # one database at a time: postgres | mariadb | mongo | neo4j
 uv run bench ping postgres
+uv run bench seed postgres small   # schema + bulk load, prints the load time
 ./db.sh down postgres         # stops it and deletes its data
 ```
 

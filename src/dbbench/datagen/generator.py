@@ -2,8 +2,8 @@
 
 CSV format (the loaders rely on it): header row, comma separator, `"` quoting, UTF-8; an empty
 unquoted field is NULL; timestamps `YYYY-MM-DD HH:MM:SS` in UTC; dates `YYYY-MM-DD`; JSON
-columns as JSON text. `location` columns are not stored: loaders build the point from
-`longitude` / `latitude`.
+columns as JSON text; `location` as WKT `POINT(longitude latitude)` (SRID 4326), next to the
+numeric `latitude` / `longitude`. Column types: files.SCHEMA.
 """
 
 import json

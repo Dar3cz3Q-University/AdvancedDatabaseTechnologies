@@ -1,8 +1,19 @@
+from pathlib import Path
+
 import psycopg
 from psycopg import sql
 
-from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, split_statements
+from dbbench.datagen.files import TABLES, csv_path
+from dbbench.engines.base import (
+    INDEX_PREFIX,
+    EngineAdapter,
+    SchemaObjects,
+    split_statements,
+    stopwatch,
+)
 from dbbench.model import Engine
+
+COPY_CHUNK = 1 << 20
 
 
 class PostgresAdapter(EngineAdapter):
@@ -17,6 +28,7 @@ class PostgresAdapter(EngineAdapter):
             password=s.db_password,
             dbname=s.db_name,
             connect_timeout=s.connect_timeout_s,
+            options="-c timezone=UTC",  # the CSV timestamps are UTC without an offset
         )
 
     def close(self) -> None:
@@ -52,6 +64,45 @@ class PostgresAdapter(EngineAdapter):
             )
             tables = {name for (name,) in cur.fetchall()}
         return SchemaObjects(structures=tables, indexes=self._index_names())
+
+    def load(self, directory: Path) -> dict[str, float]:
+        """COPY FROM STDIN per table (client side: the file does not need to be on the server).
+        `location` comes as WKT text, which geography accepts as SRID 4326."""
+        times: dict[str, float] = {}
+        with self.conn.cursor() as cur:
+            for table in TABLES:
+                with stopwatch(times, table), open(csv_path(directory, table), "rb") as f:
+                    columns = f.readline().decode().strip().split(",")
+                    f.seek(0)
+                    copy_sql = sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv, HEADER true)").format(
+                        sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, columns))
+                    )
+                    with cur.copy(copy_sql) as copy:
+                        while chunk := f.read(COPY_CHUNK):
+                            copy.write(chunk)
+                    # ids come from the files; move the identity sequence past them
+                    cur.execute(
+                        sql.SQL(
+                            "SELECT setval(pg_get_serial_sequence({}, 'id'), max(id)) FROM {}"
+                        ).format(sql.Literal(table), sql.Identifier(table))
+                    )
+                    self.conn.commit()
+        with stopwatch(times, "vacuum_analyze"):
+            self.conn.autocommit = True  # VACUUM cannot run inside a transaction
+            try:
+                self.conn.execute("VACUUM (ANALYZE)")
+            finally:
+                self.conn.autocommit = False
+        return times
+
+    def counts(self) -> dict[str, int]:
+        with self.conn.cursor() as cur:
+            result = {}
+            for table in TABLES:
+                cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table)))
+                (result[table],) = cur.fetchone()
+        self.conn.commit()
+        return result
 
     def _index_names(self) -> set[str]:
         with self.conn.cursor() as cur:

@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from dbbench.config import Settings
+from dbbench.datagen.files import read_manifest
 from dbbench.datagen.generator import generate as generate_dataset
 from dbbench.datagen.spec import DEFAULT_SEED, SIZES
 from dbbench.engines import get_adapter
@@ -65,12 +66,40 @@ def generate(
             typer.echo(f"  {table:<21} {n:>12,}")
 
 
+EngineArg = Annotated[Engine, typer.Argument(help="Engine to work on.")]
+DataOption = Annotated[Path, typer.Option(help="Directory with the generated datasets.")]
+
+
+@app.command()
+def seed(
+    engine: EngineArg,
+    size: Annotated[SizeName, typer.Argument(help="Dataset size (see bench generate).")],
+    data: DataOption = Path("data"),
+) -> None:
+    """Recreate the schema (no test-phase indexes), bulk-load <data>/<size>/ and compare
+    the row counts with its manifest."""
+    directory = data / size
+    expected = read_manifest(directory)["counts"]
+    with get_adapter(engine, Settings()) as adapter:
+        adapter.drop_schema()
+        adapter.create_schema()
+        times = adapter.load(directory)
+        counts = adapter.counts()
+    for step, seconds in times.items():
+        typer.echo(f"  {step:<21} {seconds:>9.2f} s")
+    typer.echo(f"load time: {sum(times.values()):.2f} s")
+    wrong = {t: (counts.get(t), n) for t, n in expected.items() if counts.get(t) != n}
+    if wrong:
+        for table, (got, want) in wrong.items():
+            typer.secho(f"  {table}: {got} rows, manifest says {want}", fg="red")
+        raise typer.Exit(1)
+    typer.secho(f"row counts match the manifest ({len(expected)} tables)", fg="green")
+
+
 schema_app = typer.Typer(no_args_is_help=True, help="Schema: tables, collections, constraints.")
 indexes_app = typer.Typer(no_args_is_help=True, help="Test-phase indexes (ix_*).")
 app.add_typer(schema_app, name="schema")
 app.add_typer(indexes_app, name="indexes")
-
-EngineArg = Annotated[Engine, typer.Argument(help="Engine to work on.")]
 
 
 @schema_app.command("create")

@@ -3,8 +3,6 @@ import re
 
 import pytest
 
-from dbbench.config import Settings
-from dbbench.engines import get_adapter
 from dbbench.engines.base import INDEX_PREFIX, SCHEMA_DIR, split_statements
 from dbbench.model import Engine
 
@@ -87,17 +85,6 @@ def test_split_statements_skips_comments():
 
 
 # --- running database (skipped when the engine is not reachable) ------------
-
-
-@pytest.fixture(params=list(Engine), ids=str)
-def adapter(request):
-    adapter = get_adapter(request.param, Settings())
-    try:
-        adapter.connect()
-    except Exception as e:
-        pytest.skip(f"{request.param} not reachable: {type(e).__name__}")
-    yield adapter
-    adapter.close()
 
 
 @pytest.mark.integration
