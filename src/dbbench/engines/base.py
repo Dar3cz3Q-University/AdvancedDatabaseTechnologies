@@ -1,6 +1,7 @@
+import re
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,10 @@ def stopwatch(times: dict[str, float], key: str) -> Generator[None]:
     times[key] = times.get(key, 0.0) + time.perf_counter() - start
 
 
+# SQL statements that change data: explained without executing them (no ANALYZE)
+SQL_WRITE = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE)\b", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class SchemaObjects:
     structures: set[str]
@@ -38,7 +43,7 @@ class SchemaObjects:
 
 
 class EngineAdapter(ABC):
-    """Connection to one DBMS. Later steps add telemetry and explain."""
+    """Connection to one DBMS: schema, load, measured calls, telemetry and query plans."""
 
     engine: Engine
 
@@ -108,6 +113,27 @@ class EngineAdapter(ABC):
         """True when the error means the call hit the timeout from set_call_timeout()."""
         return False
 
+    # --- telemetry (architecture.md §5) ---
+
+    @abstractmethod
+    def telemetry_snapshot(self) -> dict[str, float]:
+        """Cumulative server counters of this connection (or of the server, where the engine
+        has no per-connection ones). The runner stores after − before of each call."""
+
+    @abstractmethod
+    def capture_plans(self, run: Callable[[object], object]) -> list[dict]:
+        """Call run(handle) with a handle that records the statements it sends, then return
+        the plan of each: [{"statement", "params", "plan" | "error"}]. Reads are explained
+        with execution statistics (they run again), writes without executing them."""
+
+    @abstractmethod
+    def storage(self) -> dict[str, int]:
+        """Size of the data and indexes in bytes."""
+
+    @abstractmethod
+    def server_settings(self) -> dict[str, object]:
+        """The server settings that matter for comparability (memory, caches)."""
+
     def schema_file(self, name: str) -> Path:
         return SCHEMA_DIR / self.engine / name
 
@@ -117,3 +143,62 @@ class EngineAdapter(ABC):
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def explained(statement: object, params: object, explain: Callable[[], object]) -> dict:
+    """One entry of plans/<scenario>_<phase>.json. A statement the engine cannot explain keeps
+    the error in place of the plan."""
+    entry = {"statement": statement, "params": params}
+    try:
+        entry["plan"] = explain()
+    except Exception as e:
+        entry["error"] = f"{type(e).__name__}: {e}"
+    return entry
+
+
+class RecordingConnection:
+    """Wraps a psycopg / mariadb connection and records (query, params) of every statement
+    run through it or its cursors; everything else goes to the real connection."""
+
+    def __init__(self, conn) -> None:
+        self._conn = conn
+        self.statements: list[tuple[object, object]] = []
+
+    def cursor(self, *args, **kwargs) -> "_RecordingCursor":
+        return _RecordingCursor(self._conn.cursor(*args, **kwargs), self.statements)
+
+    def execute(self, query, params=None, *args, **kwargs):  # psycopg's Connection.execute
+        self.statements.append((query, params))
+        return self._conn.execute(query, params, *args, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+
+class _RecordingCursor:
+    def __init__(self, cursor, statements: list[tuple[object, object]]) -> None:
+        self._cursor = cursor
+        self._statements = statements
+
+    def execute(self, query, params=None, *args, **kwargs):
+        self._statements.append((query, params))
+        result = self._cursor.execute(query, params, *args, **kwargs)
+        return self if result is self._cursor else result  # psycopg returns the cursor
+
+    def executemany(self, query, params_seq, *args, **kwargs):
+        params_seq = list(params_seq)
+        self._statements.append((query, params_seq[0] if params_seq else None))
+        return self._cursor.executemany(query, params_seq, *args, **kwargs)
+
+    def __iter__(self):
+        return iter(self._cursor)
+
+    def __enter__(self) -> "_RecordingCursor":
+        self._cursor.__enter__()
+        return self
+
+    def __exit__(self, *exc: object):
+        return self._cursor.__exit__(*exc)
+
+    def __getattr__(self, name: str):
+        return getattr(self._cursor, name)

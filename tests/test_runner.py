@@ -1,13 +1,16 @@
 import json
+import sqlite3
 from contextlib import nullcontext
 
 import pytest
 
 from dbbench import runner
 from dbbench.datagen.params import load_pool
+from dbbench.engines.base import RecordingConnection
 from dbbench.model import Engine, Level, Op, Phase
 from dbbench.results import read_measurements, verify
-from dbbench.runner import RunConfig, run_session
+from dbbench.runner import RunConfig, run_session, server_metrics
+from dbbench.scenarios.base import sql_execute, sql_rows
 
 
 class FakeAdapter:
@@ -17,6 +20,7 @@ class FakeAdapter:
         self.engine = engine
         self.handle = engine
         self.timeout = None
+        self.snapshots = 0
 
     def __enter__(self):
         return self
@@ -43,6 +47,20 @@ class FakeAdapter:
 
     def is_timeout(self, error):
         return isinstance(error, TimeoutError)
+
+    def telemetry_snapshot(self):
+        self.snapshots += 1  # every snapshot adds 1: the noise the runner subtracts
+        return {"snapshots": self.snapshots}
+
+    def capture_plans(self, run):
+        run(self.handle)
+        return [{"statement": "fake", "params": None, "plan": {}}]
+
+    def storage(self):
+        return {"table_bytes": 1}
+
+    def server_settings(self):
+        raise RuntimeError("not available")
 
 
 class FakeR1:
@@ -87,11 +105,29 @@ def test_session_writes_meta_and_one_line_per_call(tmp_path, dataset_dir, monkey
     assert by_phase[Phase.NO_INDEXES] == by_phase[Phase.INDEXES]  # same calls in both phases
     assert len(set(by_phase[Phase.INDEXES])) == 60  # every call its own parameter set
     assert by_phase[Phase.INDEXES][0] == "R1-0011"  # the first 10 went to the warm-up
+    assert all(m["server"] == {"snapshots": 0} for m in lines)  # snapshot noise subtracted
 
     meta = json.loads((out / "meta.json").read_text())
     assert meta["finished_at"] and meta["server_version"] == "fake postgres"
+    assert meta["server_settings"] == {"error": "RuntimeError: not available"}
     assert "index_creation_s" in meta["phases"]["indexes"]
     assert "index_creation_s" not in meta["phases"]["no_indexes"]
+    for phase in Phase:
+        assert meta["phases"][phase]["storage"] == {"table_bytes": 1}
+        assert meta["phases"][phase]["telemetry_noise"] == {"snapshots": 1}
+        plans = json.loads((out / "plans" / f"R1_{phase}.json").read_text())
+        assert plans["params_id"] == "R1-0010"  # the last warm-up call
+        assert plans["statements"] == [{"statement": "fake", "params": None, "plan": {}}]
+
+
+def test_server_metrics_subtract_noise_and_never_go_below_zero():
+    before = {"blks_hit": 10, "exec_ms": 1.0}
+    after = {"blks_hit": 15, "exec_ms": 1.25}
+    assert server_metrics(before, after) == {"blks_hit": 5, "exec_ms": 0.25}
+    assert server_metrics(before, after, {"blks_hit": 1, "exec_ms": 0.5}) == {
+        "blks_hit": 4,
+        "exec_ms": 0,
+    }
 
 
 def test_verify_compares_engines(tmp_path, dataset_dir, monkeypatch):
@@ -127,6 +163,18 @@ def test_timeout_skips_the_rest_of_the_run(tmp_path, dataset_dir, monkeypatch):
     assert len(run2) == 30 and run2[0]["params_id"] == "R1-0041"  # pool position kept
 
 
+def test_recording_connection_records_what_a_scenario_sends():
+    """sqlite3 has the same DB-API shape as psycopg / mariadb (named parameters differ)."""
+    conn = RecordingConnection(sqlite3.connect(":memory:"))
+    sql_execute(conn, "CREATE TABLE t (id INTEGER)")
+    assert sql_execute(conn, "INSERT INTO t VALUES (:id)", {"id": 7}) == 1
+    assert sql_rows(conn, "SELECT id FROM t WHERE id = :id", {"id": 7}) == [{"id": 7}]
+    assert conn.statements[1:] == [
+        ("INSERT INTO t VALUES (:id)", {"id": 7}),
+        ("SELECT id FROM t WHERE id = :id", {"id": 7}),
+    ]
+
+
 @pytest.mark.integration
 def test_pilot_scenarios_on_a_database(adapter, dataset_dir, tmp_path):
     config = RunConfig(runs=1, scenario_ids=["R1", "C1"])
@@ -139,3 +187,15 @@ def test_pilot_scenarios_on_a_database(adapter, dataset_dir, tmp_path):
     assert [m for m in lines if m["status"] != "ok"] == []
     assert {m["rows"] for m in lines if m["scenario"] == "C1"} == {1}
     assert all(m["rows"] >= 1 for m in lines if m["scenario"] == "R1")
+    assert all("exec_ms" in m["server"] for m in lines)
+
+    meta = json.loads((out / "meta.json").read_text())
+    assert "error" not in meta["server_settings"]
+    for phase in Phase:
+        storage = meta["phases"][phase]["storage"]
+        assert "error" in storage or sum(storage.values()) > 0
+        for scenario in ("R1", "C1"):
+            plans = json.loads((out / "plans" / f"{scenario}_{phase}.json").read_text())
+            assert "error" not in plans and plans["statements"]
+        r1 = json.loads((out / "plans" / f"R1_{phase}.json").read_text())
+        assert all("plan" in s for s in r1["statements"]), r1["statements"]

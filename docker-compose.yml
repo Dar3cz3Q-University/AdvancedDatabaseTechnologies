@@ -19,12 +19,14 @@ services:
       POSTGRES_USER: ${DB_USER:-adt}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-adt}
       POSTGRES_DB: ${DB_NAME:-parcels}
-    # CREATE EXTENSION postgis runs in POSTGRES_DB on first start
+    # CREATE EXTENSION postgis runs in POSTGRES_DB on first start;
+    # pg_stat_statements (telemetry) is created by the test app
     command: >
       postgres
       -c timezone=UTC
       -c shared_buffers=2GB
       -c effective_cache_size=4GB
+      -c shared_preload_libraries=pg_stat_statements
     shm_size: 1g
     ports: ["${POSTGRES_PORT:-5432}:5432"]
     volumes: [postgres-data:/var/lib/postgresql]
@@ -43,12 +45,17 @@ services:
       MARIADB_PASSWORD: ${DB_PASSWORD:-adt}
       MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-adt}
       MARIADB_DATABASE: ${DB_NAME:-parcels}
+    # performance_schema: per-statement server time (telemetry); off by default
     command: >
       --default-time-zone=+00:00
       --character-set-server=utf8mb4
       --innodb-buffer-pool-size=2G
+      --performance-schema=ON
     ports: ["${MARIADB_PORT:-3306}:3306"]
-    volumes: [mariadb-data:/var/lib/mysql]
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      # runs once, on first start: lets the test user read performance_schema
+      - ./docker/mariadb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s

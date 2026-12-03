@@ -1,18 +1,45 @@
+import json
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import mariadb
 
 from dbbench.datagen.files import TABLES, csv_path
 from dbbench.engines.base import (
     INDEX_PREFIX,
+    SQL_WRITE,
     EngineAdapter,
+    RecordingConnection,
     SchemaObjects,
+    explained,
     split_statements,
     stopwatch,
 )
 from dbbench.model import Engine
 
 ER_STATEMENT_TIMEOUT = 1969  # max_statement_time exceeded
+
+# Session status counters (Innodb_* exist only server-wide; the runner is the only client).
+STATUS = [
+    "Handler_read_first", "Handler_read_key", "Handler_read_next", "Handler_read_prev",
+    "Handler_read_rnd", "Handler_read_rnd_next", "Handler_write", "Handler_update",
+    "Handler_delete", "Select_scan", "Select_full_join", "Sort_merge_passes",
+    "Created_tmp_disk_tables", "Innodb_buffer_pool_read_requests", "Innodb_buffer_pool_reads",
+]  # fmt: skip
+# Statements of this connection (performance_schema, see docker-compose.yml); time in ps.
+STATEMENTS = """
+SELECT COALESCE(SUM(COUNT_STAR), 0), COALESCE(SUM(SUM_TIMER_WAIT), 0),
+       COALESCE(SUM(SUM_ROWS_EXAMINED), 0), COALESCE(SUM(SUM_ROWS_SENT), 0),
+       COALESCE(SUM(SUM_ROWS_AFFECTED), 0)
+FROM performance_schema.events_statements_summary_by_thread_by_event_name
+WHERE THREAD_ID = ?
+"""
+SETTINGS = [
+    "innodb_buffer_pool_size", "innodb_flush_log_at_trx_commit", "tmp_table_size",
+    "join_buffer_size", "sort_buffer_size", "performance_schema",
+]  # fmt: skip
 
 
 class MariaDbAdapter(EngineAdapter):
@@ -29,6 +56,7 @@ class MariaDbAdapter(EngineAdapter):
             connect_timeout=s.connect_timeout_s,
             local_infile=True,  # LOAD DATA LOCAL INFILE reads the CSV on the client side
         )
+        self.thread_id: int | None = None  # performance_schema id of this connection
 
     def close(self) -> None:
         self.conn.close()
@@ -74,6 +102,62 @@ class MariaDbAdapter(EngineAdapter):
     def is_timeout(self, error: Exception) -> bool:
         return getattr(error, "errno", None) == ER_STATEMENT_TIMEOUT
 
+    def telemetry_snapshot(self) -> dict[str, float]:
+        if self.thread_id is None:
+            (self.thread_id,) = self._query(
+                "SELECT THREAD_ID FROM performance_schema.threads"
+                " WHERE PROCESSLIST_ID = CONNECTION_ID()"
+            )[0]
+        status = self._query(
+            "SELECT VARIABLE_NAME, VARIABLE_VALUE FROM information_schema.SESSION_STATUS"
+            f" WHERE VARIABLE_NAME IN ({', '.join('?' * len(STATUS))})",
+            tuple(name.upper() for name in STATUS),
+        )
+        statements, timer_ps, examined, sent, affected = self._query(STATEMENTS, (self.thread_id,))[
+            0
+        ]
+        self.conn.commit()
+        return {
+            "statements": float(statements),
+            "exec_ms": float(timer_ps) / 1e9,
+            "rows_examined": float(examined),
+            "rows_sent": float(sent),
+            "rows_affected": float(affected),
+            **{name.lower(): float(value) for name, value in status},
+        }
+
+    def capture_plans(self, run: Callable[[object], object]) -> list[dict]:
+        recorder = RecordingConnection(self.conn)
+        run(recorder)
+        return [
+            explained(query, params, partial(self._plan, str(query), params))
+            for query, params in recorder.statements
+        ]
+
+    def _plan(self, query: str, params: Any) -> object:
+        explain = "EXPLAIN FORMAT=JSON" if SQL_WRITE.search(query) else "ANALYZE FORMAT=JSON"
+        try:
+            (plan,) = self._query(f"{explain} {query}", params or ())[0]
+            return json.loads(plan)
+        finally:
+            self.conn.rollback()
+
+    def storage(self) -> dict[str, int]:
+        """InnoDB estimates; index_bytes leaves out the primary key (it holds the rows)."""
+        tables, indexes = self._query(
+            "SELECT COALESCE(SUM(DATA_LENGTH), 0), COALESCE(SUM(INDEX_LENGTH), 0)"
+            " FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"
+        )[0]
+        return {"table_bytes": int(tables), "index_bytes": int(indexes)}
+
+    def server_settings(self) -> dict[str, object]:
+        rows = self._query(
+            "SELECT VARIABLE_NAME, VARIABLE_VALUE FROM information_schema.GLOBAL_VARIABLES"
+            f" WHERE VARIABLE_NAME IN ({', '.join('?' * len(SETTINGS))})",
+            tuple(name.upper() for name in SETTINGS),
+        )
+        return {name.lower(): value for name, value in rows}
+
     def load(self, directory: Path) -> dict[str, float]:
         times: dict[str, float] = {}
         cur = self.conn.cursor()
@@ -101,7 +185,7 @@ class MariaDbAdapter(EngineAdapter):
             (len(INDEX_PREFIX), INDEX_PREFIX),
         )
 
-    def _query(self, query: str, params: tuple = ()) -> list[tuple]:
+    def _query(self, query: str, params: tuple | dict = ()) -> list[tuple]:
         cur = self.conn.cursor()
         cur.execute(query, params)
         rows = cur.fetchall()

@@ -1,35 +1,72 @@
 import json
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from pathlib import Path
 
 import pymongo
-from pymongo import MongoClient
+from pymongo import MongoClient, monitoring
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
 from dbbench.engines import mongo_docs
-from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, stopwatch
+from dbbench.engines.base import (
+    INDEX_PREFIX,
+    EngineAdapter,
+    SchemaObjects,
+    explained,
+    stopwatch,
+)
 from dbbench.model import Engine
+
+# Commands whose plan is captured (insert is recorded too; MongoDB cannot explain it).
+RECORDED = {"find", "aggregate", "count", "distinct", "update", "delete", "findAndModify", "insert"}
+# Fields the driver adds to a command; explain takes the command without them.
+DRIVER_FIELDS = {
+    "lsid", "$db", "$clusterTime", "txnNumber", "autocommit", "startTransaction",
+    "$readPreference", "readConcern", "writeConcern", "maxTimeMS",
+}  # fmt: skip
+OP_TYPES = ("reads", "writes", "commands")
+
+
+class CommandRecorder(monitoring.CommandListener):
+    def __init__(self) -> None:
+        self.commands: list[dict] = []
+
+    def started(self, event: monitoring.CommandStartedEvent) -> None:
+        if event.command_name in RECORDED:
+            command = {k: v for k, v in event.command.items() if k not in DRIVER_FIELDS}
+            self.commands.append(command)
+
+    def succeeded(self, event: monitoring.CommandSucceededEvent) -> None:
+        pass
+
+    def failed(self, event: monitoring.CommandFailedEvent) -> None:
+        pass
 
 
 class MongoAdapter(EngineAdapter):
     engine = Engine.MONGO
 
     def connect(self) -> None:
+        self.client = self._client()
+        self.db = self.client[self.settings.db_name]
+        self.timeout_s: float | None = None
+        self.client.admin.command("ping")  # MongoClient connects lazily – fail here, not later
+
+    def _client(self, **options: object) -> MongoClient:
         s = self.settings
         timeout_ms = s.connect_timeout_s * 1000
         # directConnection: the replica set member is advertised as mongo:27017,
         # which does not resolve from the host
-        self.client = MongoClient(
+        return MongoClient(
             host=s.mongo_host,
             port=s.mongo_port,
             directConnection=True,
             connectTimeoutMS=timeout_ms,
             serverSelectionTimeoutMS=timeout_ms,
+            **options,
         )
-        self.db = self.client[s.db_name]
-        self.timeout_s: float | None = None
-        self.client.admin.command("ping")  # MongoClient connects lazily – fail here, not later
 
     def close(self) -> None:
         self.client.close()
@@ -78,6 +115,51 @@ class MongoAdapter(EngineAdapter):
 
     def is_timeout(self, error: Exception) -> bool:
         return isinstance(error, PyMongoError) and error.timeout
+
+    def telemetry_snapshot(self) -> dict[str, float]:
+        """Server-wide counters (MongoDB has none per connection); latency in µs."""
+        status = self.client.admin.command("serverStatus")
+        latencies = status["opLatencies"]
+        executor = status["metrics"]["queryExecutor"]
+        document = status["metrics"]["document"]
+        cache = status["wiredTiger"]["cache"]
+        return {
+            "ops": float(sum(latencies[t]["ops"] for t in OP_TYPES)),
+            "exec_ms": sum(latencies[t]["latency"] for t in OP_TYPES) / 1000,
+            "keys_examined": float(executor["scanned"]),
+            "docs_examined": float(executor["scannedObjects"]),
+            **{
+                f"docs_{k}": float(document[k])
+                for k in ("returned", "inserted", "updated", "deleted")
+            },
+            "cache_pages_requested": float(cache["pages requested from the cache"]),
+            "cache_pages_read": float(cache["pages read into cache"]),
+        }
+
+    def capture_plans(self, run: Callable[[object], object]) -> list[dict]:
+        """The call runs on a second client with a command listener, so the measured client
+        carries no listener."""
+        recorder = CommandRecorder()
+        with self._client(event_listeners=[recorder]) as client:
+            run(client[self.settings.db_name])
+        return [explained(c, None, partial(self._plan, c)) for c in recorder.commands]
+
+    def _plan(self, command: dict) -> object:
+        # executionStats runs reads; updates and deletes are planned, not applied
+        return self.db.command("explain", command, verbosity="executionStats")
+
+    def storage(self) -> dict[str, int]:
+        self.client.admin.command("fsync")  # checkpoint, so storageSize is what is on disk
+        stats = self.db.command("dbStats")
+        return {
+            "data_bytes": int(stats["dataSize"]),  # uncompressed
+            "table_bytes": int(stats["storageSize"]),
+            "index_bytes": int(stats["indexSize"]),
+        }
+
+    def server_settings(self) -> dict[str, object]:
+        cache = self.client.admin.command("serverStatus")["wiredTiger"]["cache"]
+        return {"wiredtiger_cache_bytes": cache["maximum bytes configured"]}
 
     def load(self, directory: Path) -> dict[str, float]:
         """insert_many in batches of documents built from the CSV files (reading the files

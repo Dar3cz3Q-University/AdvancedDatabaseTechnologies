@@ -53,9 +53,11 @@ One adapter per DBMS with the same interface:
 | `create_indexes()` / `drop_indexes()` | Switch between the "without indexes" and "with indexes" phases. The time taken to create the indexes is also recorded. |
 | `load(directory)` | Bulk-load the canonical dataset from `data/<size>/` (see 3.3). Returns the time per table / collection. |
 | `counts()` | Rows per SQL table name; embedded arrays (MongoDB) and relationships (Neo4j) count as the table they replace, so the result compares with `manifest.json`. |
-| `telemetry_snapshot()` | Read server counters; the runner records the difference before vs after each call (see 5.2). |
-| `explain(query)` | Capture the query plan (`EXPLAIN` / `explain()` / `PROFILE`). |
-| `server_info()` | Version and configuration (buffer sizes), stored in the session metadata. |
+| `handle` / `set_call_timeout()` / `call_scope()` / `rollback()` / `is_timeout()` | What the scenario methods get, and the call timeout and failure handling (see 3.4). |
+| `telemetry_snapshot()` | Read cumulative server counters; the runner records the difference before vs after each call (see 5.2). |
+| `capture_plans(run)` | Run one call through a handle that records the statements it sends, then return the plan of each (`EXPLAIN` / `explain` / `PROFILE`, see 5.4). |
+| `storage()` | Size of the data and indexes in bytes (see 5.3). |
+| `server_version()` / `server_settings()` | Version and configuration (buffer and cache sizes), stored in the session metadata. |
 
 DDL and index definitions are kept as plain files (`schema/postgres/*.sql`, `schema/mariadb/*.sql`, `schema/mongo/*.py`, `schema/neo4j/*.cypher`) so they can be reviewed alongside [db-design.md](../infra/db/db-design.md).
 
@@ -142,14 +144,15 @@ For one engine and one dataset size, a **session** is:
 for phase in [no_indexes, indexes]:
     drop schema → create schema → load data → (phase == indexes: create indexes)
     for scenario in order(reads, creates, updates, deletes):     # bulk deletes last
-        warm-up: W calls (not recorded)
+        warm-up: W calls (not recorded); the last one captures the query plans
         for run in 1..R (R ≥ 3):
             for iteration in 1..scenario.iterations:
                 params = next unused parameter set from the pool
                 setup → snapshot → ⏱ call engine method ⏱ → snapshot → check
                 append measurement to measurements.jsonl
-        capture query plan once (separate call, not timed)
 ```
+
+After loading (and creating the indexes) the runner records the storage size and the telemetry noise of the phase (see 5.2) in `meta.json`.
 
 **Same starting state without restoring data.** Each iteration and each run uses **disjoint** parameter sets (a different shipment, vehicle, route, or a different time slice for D2 / D3). This means no restore is needed between runs, which would be very slow for 10M records. The dataset is only rebuilt between the two index phases. Bulk deletes run last, so they do not change the data that other scenarios work on.
 
@@ -179,22 +182,41 @@ for phase in [no_indexes, indexes]:
 
 `wall_ms` (client time), `rows` (returned or affected), `status`.
 
-### 5.2 Engine-specific, read as the difference before vs after each call or from the driver
+### 5.2 Engine-specific, per call: `server`
 
-| Engine | Source | Metrics |
+Before and after each measured call the runner takes `telemetry_snapshot()`, outside the timed block, and stores `server` = after − before − noise (never below 0). **Noise** is what taking the snapshots adds by itself (the snapshot's own statements, background work). It is measured at the start of every phase as the smallest difference between back-to-back snapshots and stored in `meta.json` (`phases.<phase>.telemetry_noise`).
+
+`exec_ms` (server time) is present for every engine; the other metrics are engine-specific.
+
+| Engine | Source | Metrics in `server` |
 |---|---|---|
-| PostgreSQL | `pg_stat_database`, `pg_stat_statements` (requires `shared_preload_libraries`; a compose change in the telemetry step) | server execution time, `blks_hit` / `blks_read`, tuples read / returned / inserted / updated / deleted |
-| MariaDB | `SHOW SESSION STATUS`, `performance_schema` | `Handler_read_*`, `Innodb_rows_*`, `Innodb_buffer_pool_read_requests` / `_reads`, server execution time |
-| MongoDB | `explain("executionStats")` (plan step), `serverStatus` | `totalKeysExamined`, `totalDocsExamined`, `executionTimeMillis`, opcounters |
-| Neo4j | driver result summary, `PROFILE` (plan step) | `result_available_after`, `result_consumed_after` (server time), db hits, counters (nodes / relationships created and deleted) |
+| PostgreSQL | `pg_stat_statements` summed over the database; the snapshot query leaves itself out. Needs `shared_preload_libraries` (compose); the app creates the extension. | `exec_ms`, `statements`, `rows`, `blks_hit`, `blks_read`, `blks_dirtied`, `blks_written`, `temp_blks`, `wal_bytes` |
+| MariaDB | `performance_schema` statement summary of this connection (needs `--performance-schema=ON` and `SELECT` on it, both in compose), `information_schema.SESSION_STATUS` | `exec_ms`, `statements`, `rows_examined`, `rows_sent`, `rows_affected`, `handler_read_*`, `handler_write` / `_update` / `_delete`, `select_scan`, `select_full_join`, `sort_merge_passes`, `created_tmp_disk_tables`, `innodb_buffer_pool_read_requests` / `_reads` (server-wide) |
+| MongoDB | `serverStatus` (server-wide: MongoDB has no per-connection counters; the runner is the only client) | `exec_ms` (`opLatencies`), `ops`, `keys_examined`, `docs_examined`, `docs_returned` / `_inserted` / `_updated` / `_deleted`, `cache_pages_requested`, `cache_pages_read` |
+| Neo4j | Driver result summary of every query run through the session | `exec_ms` (`result_available_after` + `result_consumed_after`, whole milliseconds per query), `queries`, `nodes_created` / `_deleted`, `relationships_created` / `_deleted`, `properties_set` |
 
-Telemetry is stored as a free-form `server` object per measurement, because each engine reports different metrics. The report uses the common metrics for cross-engine comparisons and the engine-specific ones for the per-engine analysis.
+The metrics are not equal across engines (e.g. PostgreSQL pages vs WiredTiger cache pages), and `exec_ms` covers slightly different things (PostgreSQL and MariaDB: statement execution; MongoDB: operation latency in the server; Neo4j: time to the first and the last record). The report uses `wall_ms` for cross-engine comparisons and `server` for the per-engine analysis.
 
-### 5.3 Per session
+### 5.3 Per session (`meta.json`)
 
-Load time, index creation time, database size on disk (`pg_database_size`, `information_schema` sizes, `dbStats`, Neo4j store size).
+- `server_version`, `server_settings` (buffer and cache sizes, e.g. `shared_buffers`, `innodb_buffer_pool_size`, WiredTiger cache, Neo4j heap and page cache).
+- Per phase: `load_s` / `load_total_s`, `index_creation_s` (indexes phase), `storage` after load and index creation, `telemetry_noise`.
+- `storage`: PostgreSQL `pg_database_size`, `pg_table_size` / `pg_indexes_size` of the tables; MariaDB `information_schema.TABLES` `DATA_LENGTH` / `INDEX_LENGTH` (InnoDB estimates; the primary key is part of the data); MongoDB `dbStats` after `fsync` (`dataSize` uncompressed, `storageSize`, `indexSize`); Neo4j `apoc.monitor.store()` after a checkpoint (store files, without indexes). When an engine cannot report a value, the error is stored in its place and the session goes on.
 
 Container CPU and RAM (`docker stats`) can only be read on the host, because the devcontainer has no access to Docker. It is an optional host-side script (step 9).
+
+### 5.4 Query plans (`plans/`)
+
+The last warm-up call of every scenario runs through a recording handle (PostgreSQL / MariaDB: a connection proxy; MongoDB: a second client with a command listener, so the measured client has no listener; Neo4j: the session records its queries). Every recorded statement is then explained:
+
+| Engine | Reads | Writes |
+|---|---|---|
+| PostgreSQL | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` | `EXPLAIN (FORMAT JSON)` (not executed) |
+| MariaDB | `ANALYZE FORMAT=JSON` | `EXPLAIN FORMAT=JSON` |
+| MongoDB | `explain` with `executionStats` (updates and deletes are planned, not applied; `insert` cannot be explained and keeps the error) | |
+| Neo4j | `PROFILE` (db hits, rows) | `EXPLAIN` |
+
+A statement counts as a write when it contains `INSERT` / `UPDATE` / `DELETE` / `MERGE` (SQL) or `CREATE` / `MERGE` / `SET` / `DELETE` / `REMOVE` (Cypher). A statement the engine cannot explain keeps the error in place of the plan.
 
 ---
 
@@ -211,10 +233,11 @@ CSV was rejected because engine-specific telemetry would need dozens of mostly-e
 
 ```
 results/<YYYYMMDD-HHMMSS>_<engine>_<size>/
-  meta.json              # git commit, engine version & config, image tag, CPU/RAM limits,
-                         # dataset size & seed, load time, index creation time, DB size
+  meta.json              # git commit, engine version & settings, dataset size & seed,
+                         # per phase: load time, index creation time, storage, telemetry noise
   measurements.jsonl     # one line per measured call
-  plans/<scenario>_<phase>.json   # EXPLAIN / explain() / PROFILE output
+  plans/<scenario>_<phase>.json   # {engine, scenario, phase, params_id,
+                                  #  statements: [{statement, params, plan | error}]}
 ```
 
 Example line:
@@ -228,7 +251,7 @@ Example line:
  "ts": "2026-12-03T10:16:02.114Z"}
 ```
 
-`digest` is a hash of the canonical result and check (see 3.2). `bench verify` compares digests for the same `params_id` across engines and both phases; a mismatch means one implementation is wrong. Calls that timed out or failed are counted, not compared. `error` is present only when `status` is not `ok`; `server` is added in the telemetry step.
+`digest` is a hash of the canonical result and check (see 3.2). `bench verify` compares digests for the same `params_id` across engines and both phases; a mismatch means one implementation is wrong. Calls that timed out or failed are counted, not compared. `error` is present only when `status` is not `ok`; `server` (see 5.2) only when it is `ok`.
 
 ---
 

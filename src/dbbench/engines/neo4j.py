@@ -1,6 +1,9 @@
+import re
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
-from neo4j import GraphDatabase, Query, Session
+from neo4j import GraphDatabase, Query, Result, ResultSummary, Session
 from neo4j.exceptions import Neo4jError
 
 from dbbench.datagen.files import TABLES, read_table
@@ -8,6 +11,7 @@ from dbbench.engines.base import (
     INDEX_PREFIX,
     EngineAdapter,
     SchemaObjects,
+    explained,
     split_statements,
     stopwatch,
 )
@@ -17,6 +21,16 @@ from dbbench.model import Engine
 # Index population runs in the background; wait at most this long for it to finish.
 AWAIT_INDEXES_S = 3600
 LOAD_BATCH = 10_000  # rows per transaction
+# Queries that change data: EXPLAIN (not executed) instead of PROFILE
+CYPHER_WRITE = re.compile(r"\b(CREATE|MERGE|SET|DELETE|REMOVE)\b", re.IGNORECASE)
+COUNTERS = (
+    "nodes_created", "nodes_deleted", "relationships_created", "relationships_deleted",
+    "properties_set",
+)  # fmt: skip
+SETTINGS = [
+    "server.memory.heap.initial_size", "server.memory.heap.max_size",
+    "server.memory.pagecache.size", "db.transaction.timeout",
+]  # fmt: skip
 
 
 class Neo4jSession:
@@ -26,14 +40,27 @@ class Neo4jSession:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.timeout: float | None = None
+        self.summaries: list[ResultSummary] = []  # taken by Neo4jAdapter.telemetry_snapshot
+        self.statements: list[tuple[str, dict]] | None = None  # a list while capturing plans
 
     def run(self, query: str, params: dict | None = None) -> list[dict]:
         """Run and fully read the result."""
-        return self.session.run(Query(query, timeout=self.timeout), params or {}).data()
+        result = self._run(query, params)
+        records = result.data()
+        self.summaries.append(result.consume())
+        return records
 
     def execute(self, query: str, params: dict | None = None):
         """Run a write; returns its counters (nodes_created, …)."""
-        return self.session.run(Query(query, timeout=self.timeout), params or {}).consume().counters
+        summary = self._run(query, params).consume()
+        self.summaries.append(summary)
+        return summary.counters
+
+    def _run(self, query: str, params: dict | None) -> Result:
+        params = params or {}
+        if self.statements is not None:
+            self.statements.append((query, params))
+        return self.session.run(Query(query, timeout=self.timeout), params)
 
     def close(self) -> None:
         self.session.close()
@@ -51,6 +78,7 @@ class Neo4jAdapter(EngineAdapter):
         )
         self.driver.verify_connectivity()
         self.session = Neo4jSession(self.driver.session())
+        self.totals = dict.fromkeys(("queries", "exec_ms", *COUNTERS), 0.0)
 
     def close(self) -> None:
         self.session.close()
@@ -101,6 +129,49 @@ class Neo4jAdapter(EngineAdapter):
 
     def is_timeout(self, error: Exception) -> bool:
         return isinstance(error, Neo4jError) and "TimedOut" in (error.code or "")
+
+    def telemetry_snapshot(self) -> dict[str, float]:
+        """Totals of the result summaries of the queries run through the session: server
+        time (until the first record + until the last, whole ms) and update counters."""
+        for summary in self.session.summaries:
+            self.totals["queries"] += 1
+            self.totals["exec_ms"] += (summary.result_available_after or 0) + (
+                summary.result_consumed_after or 0
+            )
+            for name in COUNTERS:
+                self.totals[name] += getattr(summary.counters, name)
+        self.session.summaries.clear()
+        return dict(self.totals)
+
+    def capture_plans(self, run: Callable[[object], object]) -> list[dict]:
+        self.session.statements = statements = []
+        try:
+            run(self.session)
+        finally:
+            self.session.statements = None
+        return [explained(q, p, partial(self._plan, q, p)) for q, p in statements]
+
+    def _plan(self, query: str, params: dict) -> object:
+        write = CYPHER_WRITE.search(query)
+        prefix = "EXPLAIN" if write else "PROFILE"  # PROFILE runs the query: db hits, rows
+        result = self.session.session.run(
+            Query(f"{prefix} {query}", timeout=self.session.timeout), params
+        )
+        summary = result.consume()
+        return summary.plan if write else summary.profile
+
+    def storage(self) -> dict[str, int]:
+        """Store files after a checkpoint (APOC); indexes are not included."""
+        self.driver.execute_query("CALL db.checkpoint()")
+        records, _, _ = self.driver.execute_query("CALL apoc.monitor.store()")
+        return dict(records[0])
+
+    def server_settings(self) -> dict[str, object]:
+        records, _, _ = self.driver.execute_query(
+            "SHOW SETTINGS YIELD name, value WHERE name IN $names RETURN name, value",
+            {"names": SETTINGS},
+        )
+        return {record["name"]: record["value"] for record in records}
 
     def load(self, directory: Path) -> dict[str, float]:
         """UNWIND batches sent from the client: no file has to be on the server, and the CSV
