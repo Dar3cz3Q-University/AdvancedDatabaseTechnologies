@@ -189,9 +189,10 @@ def test_bind_passes_only_the_parameters_a_statement_uses():
 
 
 # rows a call returns: exactly, or at least (reads, and writes whose size varies)
-EXACT_ROWS = {"C1": 1, "C2": 2, "C4": 1, "U1": 2, "U3": 1, "U4": 2, "U5": 2, "D1": 1, "D4": 1,
-              "D6": 1}  # fmt: skip
-MIN_ROWS = {"R1": 1, "R2": 0, "R4": 1, "R6": 1, "C6": 25, "D5": 2}
+EXACT_ROWS = {"R5": 1, "C1": 1, "C2": 2, "C3": 10_000, "C4": 1, "U1": 2, "U3": 1, "U4": 2,
+              "U5": 2, "D1": 1, "D4": 1, "D6": 1}  # fmt: skip
+MIN_ROWS = {"R1": 1, "R2": 0, "R3": 0, "R4": 1, "R6": 1, "C5": 1, "C6": 25, "U2": 1, "U6": 1,
+            "D2": 0, "D3": 0, "D5": 2}  # fmt: skip
 
 
 @pytest.mark.integration

@@ -174,14 +174,15 @@ There are 2 scenarios per operation and level, so results can be compared both b
 ### R3 – Nearest lockers with a free compartment
 - **Input**: point (lon, lat), size class, N = 5, maximum radius (e.g. 5 km).
 - **Operation**: the N nearest `ACTIVE` lockers that have at least one `FREE` compartment of the size class, with the distance and the number of free compartments.
-- **PostGIS**: `ST_DWithin` + `ORDER BY location <-> point` (KNN uses the index). **MariaDB**: bounding-box prefilter (`MBRContains`) + `ORDER BY ST_Distance_Sphere`. **MongoDB**: `$geoNear` + `compartments: {$elemMatch}`. **Neo4j**: `point.distance()` with the point index + an `EXISTS { (l)-[:HAS_COMPARTMENT]->(c {…}) }` subquery.
+- **PostGIS**: `ST_DWithin` + `ORDER BY location <-> point` (KNN uses the index). **MariaDB**: bounding-box prefilter (`MBRContains`) + `ORDER BY ST_Distance_Sphere`. **MongoDB**: `$geoWithin` `$centerSphere` + `compartments: {$elemMatch}`, then the distance computed in the pipeline (`$geoNear` would fail without the 2dsphere index, in the phase without indexes). **Neo4j**: `point.distance()` with the point index + an `EXISTS { (l)-[:HAS_COMPARTMENT]->(c {…}) }` subquery.
+- **Distance**: every engine computes the great-circle distance on the same sphere (the PostGIS mean Earth radius, 6,371,008.8 m), so all engines return the same lockers in the same order. MariaDB passes the radius to `ST_Distance_Sphere`; MongoDB and Neo4j use the haversine formula (Neo4j's `point.distance` uses a different radius, so it is only the prefilter, with a 1% margin). C5 and U6 use the same distance.
 - **Indexes**: spatial index on `lockers.location`, `compartments (locker_id, size_class, status)`.
 - **What it shows**: geospatial capabilities of each engine. This is the same kind of query as hypothesis query Q3.
 
 ### R5 – Shortest path between two lockers
 - **Input**: source and target locker id (in different regions).
 - **Operation**: route locker → depot → facilities linked by `facility_connections` → depot → locker with the minimum total `distance_m`. Return the facility sequence, the total distance and the total transit time.
-- **SQL**: `WITH RECURSIVE` with a path array, a cycle check and a depth limit, then `ORDER BY` total distance `LIMIT 1`. **MongoDB**: `$graphLookup` finds the reachable facilities; the weighted path is chosen in the script (a limitation of the model). **Neo4j**: `apoc.algo.dijkstra` (weighted) or `SHORTEST` (by number of hops).
+- **SQL**: `WITH RECURSIVE` with a path array, a cycle check and a depth limit, then `ORDER BY` total distance `LIMIT 1`. The depth limit is 8 hops: the longest optimal path between two depots has 6 (a unit test checks this). **MongoDB**: `$graphLookup` finds the reachable facilities; the weighted path is chosen in the script (a limitation of the model). **Neo4j**: `apoc.algo.dijkstra` (weighted) or `SHORTEST` (by number of hops).
 - **What it shows**: graph traversal, where the graph model is expected to win. The facility network is small and does not grow with the dataset size, so time differences come from the engines, not from data volume.
 
 ### U2 – Bulk status update of all shipments on a route
@@ -198,7 +199,7 @@ There are 2 scenarios per operation and level, so results can be compared both b
   2. for each size class among the pending shipments, find the nearest `ACTIVE` locker with a free compartment of that size (as in R3);
   3. update `target_locker_id` of all pending shipments;
   4. insert an event per shipment with `details = {"reason": "LOCKER_INACTIVE", "previousTargetLockerId": …, "newTargetLockerId": …}`.
-- **MongoDB**: several operations in a transaction. **Neo4j**: rewire the `TO` relationships.
+- **MongoDB**: several operations in a transaction; `updateMany` with an update pipeline per size class (the event takes the shipment's `$status`). **Neo4j**: one query that rewires the `TO` relationships.
 - **Indexes**: `shipments (target_locker_id)`, spatial index on `lockers.location`.
 - **What it shows**: one business operation that combines a spatial search, a bulk update and semi-structured data.
 

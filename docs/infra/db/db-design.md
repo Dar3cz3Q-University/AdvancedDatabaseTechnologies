@@ -385,7 +385,7 @@ Each class is a table (stereotype `«table»`), attributes are columns with thei
 
 ### 4.5 Notes
 
-- Nearest lockers with a free compartment (R3): `$geoNear` with a query on `compartments` (`$elemMatch`).
+- Nearest lockers with a free compartment (R3): `$geoWithin` `$centerSphere` with a query on `compartments` (`$elemMatch`), distance computed in the pipeline. (`$geoNear` requires the 2dsphere index, so it would fail in the benchmark phase without indexes.)
 - Shortest path (R5): `$graphLookup` over `facilities.connections` finds reachable facilities and hop depth, but **cannot compute a weighted shortest path** – the minimum-distance path is selected in the test script. This limitation is part of the comparison.
 - Regular (not time-series) collection for `gpsPositions` – time-series collections restrict updates and deletes needed by the CRUD scenarios.
 

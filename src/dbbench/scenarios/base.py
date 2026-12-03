@@ -124,6 +124,18 @@ def sql_delete_batches(conn, query: str, params: dict) -> int:
             return total
 
 
+def mongo_delete_batches(collection, query: dict) -> int:
+    """MongoDB counterpart of sql_delete_batches: delete the matching documents BATCH ids at
+    a time (each deleteMany its own write) until fewer were left. Returns the deleted count."""
+    total = 0
+    while True:
+        ids = [doc["_id"] for doc in collection.find(query, {"_id": 1}).limit(BATCH)]
+        if ids:
+            total += collection.delete_many({"_id": {"$in": ids}}).deleted_count
+        if len(ids) < BATCH:
+            return total
+
+
 def snake(name: str) -> str:
     return "id" if name == "_id" else re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 

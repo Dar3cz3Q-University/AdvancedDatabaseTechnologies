@@ -58,3 +58,22 @@ def test_same_value_from_every_driver_gives_the_same_digest():
 def test_snake_keys():
     doc = {"_id": 3, "customerType": "BUSINESS", "createdAt": 1}
     assert snake_keys(doc) == {"id": 3, "customer_type": "BUSINESS", "created_at": 1}
+
+
+def test_shortest_paths_between_depots_fit_in_the_recursive_queries():
+    """R5's recursive SQL stops at MAX_HOPS; every optimal depot-to-depot path must be shorter."""
+    from dbbench.datagen import world
+    from dbbench.scenarios.r5_shortest_path import MAX_HOPS, shortest_path
+
+    all_facilities = world.facilities()
+    edges: dict = {}
+    for c in world.connections(all_facilities):
+        edges.setdefault(c.from_id, []).append((c.to_id, c.distance_m, c.transit_time_s))
+    depots = [f.id for f in all_facilities if f.facility_type == "DEPOT"]
+    hops = [
+        len(shortest_path(edges, a, b)["facility_ids"]) - 1
+        for a in depots
+        for b in depots
+        if a != b
+    ]
+    assert max(hops) <= MAX_HOPS

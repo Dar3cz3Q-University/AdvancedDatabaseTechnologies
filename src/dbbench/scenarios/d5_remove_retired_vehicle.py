@@ -1,5 +1,12 @@
 from dbbench.model import Engine, Level, Op
-from dbbench.scenarios.base import BATCH, Scenario, sql_delete_batches, sql_execute, sql_rows
+from dbbench.scenarios.base import (
+    BATCH,
+    Scenario,
+    mongo_delete_batches,
+    sql_delete_batches,
+    sql_execute,
+    sql_rows,
+)
 from dbbench.scenarios.registry import register
 
 # GPS history in batches of BATCH rows, each committed (test-scenarios.md §3);
@@ -52,14 +59,7 @@ class D5RemoveRetiredVehicle(Scenario):
 
     def mongo(self, db, p: dict) -> int:
         vehicle = p["vehicle_id"]
-        gps = db["gpsPositions"]
-        deleted = 0
-        while True:
-            ids = [doc["_id"] for doc in gps.find({"vehicleId": vehicle}, {"_id": 1}).limit(BATCH)]
-            if ids:
-                deleted += gps.delete_many({"_id": {"$in": ids}}).deleted_count
-            if len(ids) < BATCH:
-                break
+        deleted = mongo_delete_batches(db["gpsPositions"], {"vehicleId": vehicle})
         with db.client.start_session() as session, session.start_transaction():
             db["routes"].update_many(
                 {"vehicleId": vehicle}, {"$unset": {"vehicleId": ""}}, session=session
