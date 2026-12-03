@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from neo4j import GraphDatabase
+from neo4j import GraphDatabase, Query, Session
+from neo4j.exceptions import Neo4jError
 
 from dbbench.datagen.files import TABLES, read_table
 from dbbench.engines.base import (
@@ -18,6 +19,26 @@ AWAIT_INDEXES_S = 3600
 LOAD_BATCH = 10_000  # rows per transaction
 
 
+class Neo4jSession:
+    """What Neo4j scenario methods get: one long-lived session; every query runs in its own
+    auto-commit transaction with the call timeout."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.timeout: float | None = None
+
+    def run(self, query: str, params: dict | None = None) -> list[dict]:
+        """Run and fully read the result."""
+        return self.session.run(Query(query, timeout=self.timeout), params or {}).data()
+
+    def execute(self, query: str, params: dict | None = None):
+        """Run a write; returns its counters (nodes_created, …)."""
+        return self.session.run(Query(query, timeout=self.timeout), params or {}).consume().counters
+
+    def close(self) -> None:
+        self.session.close()
+
+
 class Neo4jAdapter(EngineAdapter):
     engine = Engine.NEO4J
 
@@ -29,8 +50,10 @@ class Neo4jAdapter(EngineAdapter):
             connection_timeout=s.connect_timeout_s,
         )
         self.driver.verify_connectivity()
+        self.session = Neo4jSession(self.driver.session())
 
     def close(self) -> None:
+        self.session.close()
         self.driver.close()
 
     def server_version(self) -> str:
@@ -65,6 +88,19 @@ class Neo4jAdapter(EngineAdapter):
             structures=self._names("SHOW CONSTRAINTS YIELD name RETURN name"),
             indexes=self._index_names(),
         )
+
+    @property
+    def handle(self) -> "Neo4jSession":
+        return self.session
+
+    def set_call_timeout(self, seconds: float | None) -> None:
+        self.session.timeout = seconds
+
+    def rollback(self) -> None:
+        pass  # auto-commit transactions: a failed one is already rolled back
+
+    def is_timeout(self, error: Exception) -> bool:
+        return isinstance(error, Neo4jError) and "TimedOut" in (error.code or "")
 
     def load(self, directory: Path) -> dict[str, float]:
         """UNWIND batches sent from the client: no file has to be on the server, and the CSV

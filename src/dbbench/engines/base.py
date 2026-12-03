@@ -1,7 +1,7 @@
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -83,6 +83,30 @@ class EngineAdapter(ABC):
     def counts(self) -> dict[str, int]:
         """Rows per SQL table name; embedded arrays (MongoDB) and relationships (Neo4j)
         count as the table they replace, so the result compares with manifest.json."""
+
+    # --- measured calls (runner) ---
+
+    @property
+    @abstractmethod
+    def handle(self) -> object:
+        """What the scenario methods get: a psycopg / mariadb connection, a pymongo Database
+        or a Neo4jSession."""
+
+    @abstractmethod
+    def set_call_timeout(self, seconds: float | None) -> None:
+        """Limit every following call (statement / operation / transaction); None: no limit."""
+
+    def call_scope(self) -> AbstractContextManager:
+        """Entered around each measured call (MongoDB applies its timeout this way)."""
+        return nullcontext()
+
+    @abstractmethod
+    def rollback(self) -> None:
+        """Called after a failed call, so the next one starts on a clean connection."""
+
+    def is_timeout(self, error: Exception) -> bool:
+        """True when the error means the call hit the timeout from set_call_timeout()."""
+        return False
 
     def schema_file(self, name: str) -> Path:
         return SCHEMA_DIR / self.engine / name

@@ -61,7 +61,7 @@ DDL and index definitions are kept as plain files (`schema/postgres/*.sql`, `sch
 
 ### 3.2 Scenarios (`scenarios/`)
 
-One module per scenario, registered with a decorator:
+One module per scenario, registered with a decorator (full example: [r1_track_shipment.py](../../src/dbbench/scenarios/r1_track_shipment.py)):
 
 ```python
 @register
@@ -70,29 +70,27 @@ class R1TrackShipment(Scenario):
     op = Op.READ
     level = Level.EASY
     title = "Track a shipment"
-    iterations = 100                # calls per run, each with different parameters
+    # warmup = 10, iterations = 30 (defaults; calls per run, each with its own parameters)
 
-    def postgres(self, db: SqlSession, p: Params) -> Rows:
-        return db.fetch_all(R1_SQL, p)
+    def postgres(self, db, p: dict) -> Rows:          # db: psycopg connection
+        return sql_rows(db, SELECT, p)                # %(name)s parameters, commits
 
-    mariadb = postgres              # same SQL in both engines → share it explicitly
+    mariadb = postgres                                # same SQL in both engines → share it
 
-    def mongo(self, db: MongoSession, p: Params) -> Rows:
-        doc = db["shipments"].find_one({"trackingNumber": p["tracking_number"]})
-        return [doc] if doc else []
+    def mongo(self, db, p: dict) -> Rows:             # db: pymongo Database
+        s = db["shipments"].find_one({"trackingNumber": p["tracking_number"]})
+        return [{"tracking_number": s["trackingNumber"], ...} for e in s["events"]]
 
-    def neo4j(self, db: Neo4jSession, p: Params) -> Rows:
-        return db.run(R1_CYPHER, p).data()
-
-    def normalize(self, rows: Rows) -> Canonical:
-        """Bring results from every engine to one form, so they can be compared."""
+    def neo4j(self, db, p: dict) -> Rows:             # db: Neo4jSession
+        return db.run(MATCH, p)                       # RETURN … AS snake_case
 ```
 
 Rules:
 
-- An engine method contains **only the measured work**. It must fully consume its result (no lazy cursors left open) and commit its own transaction.
-- Optional hooks run **outside** the timer: `setup(params)` and `check(db, params)`. `check` reads the database back after a write to confirm the write happened.
-- The registry rejects a scenario that is missing an engine method, a level or an operation. `bench list` prints the matrix scenario × engine × level.
+- An engine method contains **only the measured work**. It must fully consume its result (no lazy cursors left open) and commit its own transaction. A read returns rows as dicts with the **same snake_case keys** in every engine; a write returns the number of rows / documents / nodes it changed.
+- Optional hooks run **outside** the timer: `setup(p)` turns a parameter set into call arguments (e.g. ISO strings → datetimes), `check(engine, db, p)` reads the database back after a write (C1: the stored customer), `normalize(result)` changes the result before comparison (e.g. sorting). `{"result": normalize(result), "check": check(…)}` is hashed into the `digest`.
+- Driver differences are removed by `results.canonical()` before hashing: datetimes in UTC with millisecond precision (naive = UTC), `Decimal` / `Decimal128` / float as a float rounded to 6 places, Neo4j temporal types as Python values, `None` left out of dicts (MongoDB leaves out NULL fields).
+- The registry rejects a scenario that is missing an engine method, an id, a level or an operation. `bench list` prints the scenarios in run order: reads, creates, updates, deletes, and within an operation easy → advanced (bulk deletes last).
 - The hypothesis queries (Q1–Q3, variants A/B/C) use the same mechanism, but with their own index profiles (see step 11 of the [build plan](build-plan.md)).
 
 ### 3.3 Data generator and loaders (`datagen/`)
@@ -155,9 +153,11 @@ for phase in [no_indexes, indexes]:
 
 **Same starting state without restoring data.** Each iteration and each run uses **disjoint** parameter sets (a different shipment, vehicle, route, or a different time slice for D2 / D3). This means no restore is needed between runs, which would be very slow for 10M records. The dataset is only rebuilt between the two index phases. Bulk deletes run last, so they do not change the data that other scenarios work on.
 
-**Timeout**: a per-scenario statement timeout (configurable). A call that times out is recorded with `status: "timeout"` and the remaining iterations of that run are skipped. This matters for the "without indexes" phase at 10M records.
+**Timeout**: a timeout per call (`bench run --timeout`, default 300 s), set only while the scenarios run (not while loading or building indexes): PostgreSQL `statement_timeout`, MariaDB `max_statement_time`, MongoDB `pymongo.timeout()` around each call, Neo4j a transaction timeout on every query. A call that times out is recorded with `status: "timeout"` and the remaining iterations of that run are skipped; their parameter sets are still consumed, so a `params_id` always belongs to the same run and iteration in every engine. This matters for the "without indexes" phase at 10M records.
 
-**Failure**: an exception is recorded with `status: "error"` and the message, and the session continues.
+**Failure**: an exception is recorded with `status: "error"` and the message, the connection is rolled back, and the session continues.
+
+**Commands**: `bench run <engine> <size> [-s C1 -s R1] [--phase indexes] [--runs 3] [--timeout 300]` runs a session and writes `results/<session>/`; `bench verify <size>` compares the latest session of every engine (or `--session` directories).
 
 ---
 
@@ -228,7 +228,7 @@ Example line:
  "ts": "2026-12-03T10:16:02.114Z"}
 ```
 
-`digest` is a hash of `normalize(result)`. `bench verify` compares digests for the same `params_id` across engines; a mismatch means one implementation is wrong.
+`digest` is a hash of the canonical result and check (see 3.2). `bench verify` compares digests for the same `params_id` across engines and both phases; a mismatch means one implementation is wrong. Calls that timed out or failed are counted, not compared. `error` is present only when `status` is not `ok`; `server` is added in the telemetry step.
 
 ---
 

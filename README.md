@@ -26,7 +26,11 @@ uv run bench generate small   # dataset + parameter pools in data/small/ (small 
 ./db.sh up postgres           # one database at a time: postgres | mariadb | mongo | neo4j
 uv run bench ping postgres
 uv run bench seed postgres small   # schema + bulk load, prints the load time
+uv run bench run postgres small    # both phases, all scenarios → results/<session>/
 ./db.sh down postgres         # stops it and deletes its data
 ```
+
+After running the same size on every engine, `uv run bench verify small` checks that all
+engines returned the same results.
 
 Inside the devcontainer, set `POSTGRES_HOST=postgres` (and the same for the other engines) in `.env`.

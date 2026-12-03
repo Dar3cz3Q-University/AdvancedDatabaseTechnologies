@@ -11,7 +11,11 @@ from dbbench.datagen.generator import generate as generate_dataset
 from dbbench.datagen.spec import DEFAULT_SEED, SIZES
 from dbbench.engines import get_adapter
 from dbbench.engines.base import EngineAdapter
-from dbbench.model import Engine
+from dbbench.model import Engine, Phase
+from dbbench.results import latest_sessions
+from dbbench.results import verify as verify_sessions
+from dbbench.runner import RunConfig, run_session
+from dbbench.scenarios.registry import scenarios as registered_scenarios
 
 app = typer.Typer(no_args_is_help=True, help="Database benchmark – see docs/test-app/.")
 
@@ -94,6 +98,67 @@ def seed(
             typer.secho(f"  {table}: {got} rows, manifest says {want}", fg="red")
         raise typer.Exit(1)
     typer.secho(f"row counts match the manifest ({len(expected)} tables)", fg="green")
+
+
+ResultsOption = Annotated[Path, typer.Option(help="Directory with the session results.")]
+
+
+@app.command("list")
+def list_scenarios() -> None:
+    """Registered scenarios in run order (each has a method for every engine)."""
+    engines = " ".join(f"{e.value:<8}" for e in Engine)
+    typer.echo(f"{'id':<4} {'op':<7} {'level':<9} {'title':<34} {engines}")
+    for s in registered_scenarios():
+        marks = " ".join(f"{'✓':<8}" for _ in Engine)
+        typer.echo(f"{s.id:<4} {s.op:<7} {s.level:<9} {s.title:<34} {marks}")
+
+
+@app.command()
+def run(
+    engine: EngineArg,
+    size: Annotated[SizeName, typer.Argument(help="Dataset size (see bench generate).")],
+    scenario: Annotated[
+        list[str] | None, typer.Option("--scenario", "-s", help="Scenario id (default: all).")
+    ] = None,
+    phase: Annotated[list[Phase] | None, typer.Option(help="Phase to run (default: both).")] = None,
+    runs: Annotated[int, typer.Option(help="Measured runs per scenario.")] = 3,
+    timeout: Annotated[float, typer.Option(help="Timeout per call in seconds.")] = 300,
+    data: DataOption = Path("data"),
+    results: ResultsOption = Path("results"),
+) -> None:
+    """Run a session: for each phase reload the data, then measure the scenarios."""
+    config = RunConfig(runs=runs, timeout_s=timeout, phases=phase or list(Phase),
+                       scenario_ids=scenario)  # fmt: skip
+    out = run_session(engine, size, data, results, config, Settings(), log=typer.echo)
+    typer.echo(f"results: {out}")
+
+
+@app.command()
+def verify(
+    size: Annotated[SizeName, typer.Argument(help="Dataset size.")],
+    session: Annotated[
+        list[Path] | None,
+        typer.Option(help="Session directories (default: the latest per engine)."),
+    ] = None,
+    results: ResultsOption = Path("results"),
+) -> None:
+    """Compare result digests of the same parameter sets across engines and phases."""
+    directories = session or latest_sessions(results, size)
+    if not directories:
+        typer.secho(f"no sessions for {size} in {results}", fg="red")
+        raise typer.Exit(1)
+    report = verify_sessions(directories)
+    typer.echo("sessions: " + ", ".join(report.sessions))
+    for scenario, n in report.compared.items():
+        wrong = report.mismatched.get(scenario, [])
+        line = f"  {scenario:<4} {n:>5} parameter sets, {len(wrong)} different"
+        if report.not_ok.get(scenario):
+            line += f", {report.not_ok[scenario]} calls not ok (timeout / error)"
+        typer.secho(line, fg="red" if wrong else "green")
+        if wrong:
+            typer.echo(f"       e.g. {', '.join(wrong[:5])}")
+    if not report.ok:
+        raise typer.Exit(1)
 
 
 schema_app = typer.Typer(no_args_is_help=True, help="Schema: tables, collections, constraints.")

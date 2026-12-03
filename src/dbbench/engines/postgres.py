@@ -65,6 +65,21 @@ class PostgresAdapter(EngineAdapter):
             tables = {name for (name,) in cur.fetchall()}
         return SchemaObjects(structures=tables, indexes=self._index_names())
 
+    @property
+    def handle(self) -> psycopg.Connection:
+        return self.conn
+
+    def set_call_timeout(self, seconds: float | None) -> None:
+        ms = 0 if seconds is None else int(seconds * 1000)  # 0 = no limit
+        self.conn.execute(sql.SQL("SET statement_timeout = {}").format(sql.Literal(ms)))
+        self.conn.commit()
+
+    def rollback(self) -> None:
+        self.conn.rollback()
+
+    def is_timeout(self, error: Exception) -> bool:
+        return isinstance(error, psycopg.errors.QueryCanceled)
+
     def load(self, directory: Path) -> dict[str, float]:
         """COPY FROM STDIN per table (client side: the file does not need to be on the server).
         `location` comes as WKT text, which geography accepts as SRID 4326."""

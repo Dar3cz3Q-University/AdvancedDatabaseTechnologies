@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from dbbench.config import Settings
@@ -21,11 +23,15 @@ def dataset_dir(tmp_path_factory):
 
 @pytest.fixture(params=list(Engine), ids=str)
 def adapter(request):
-    """A connected adapter; the test is skipped when the engine is not running."""
+    """A connected adapter; the test is skipped when the engine is not running – unless the
+    engine is listed in DBBENCH_REQUIRE (comma-separated, used in CI): then it fails."""
     adapter = get_adapter(request.param, Settings())
     try:
         adapter.connect()
     except Exception as e:
-        pytest.skip(f"{request.param} not reachable: {type(e).__name__}")
+        message = f"{request.param} not reachable: {type(e).__name__}: {e}"
+        if request.param in os.environ.get("DBBENCH_REQUIRE", "").split(","):
+            pytest.fail(message)
+        pytest.skip(message)
     yield adapter
     adapter.close()

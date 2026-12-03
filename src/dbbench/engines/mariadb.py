@@ -12,6 +12,8 @@ from dbbench.engines.base import (
 )
 from dbbench.model import Engine
 
+ER_STATEMENT_TIMEOUT = 1969  # max_statement_time exceeded
+
 
 class MariaDbAdapter(EngineAdapter):
     engine = Engine.MARIADB
@@ -58,6 +60,19 @@ class MariaDbAdapter(EngineAdapter):
             structures={name for (name,) in tables},
             indexes={index for _, index in self._indexes_by_table()},
         )
+
+    @property
+    def handle(self) -> mariadb.Connection:
+        return self.conn
+
+    def set_call_timeout(self, seconds: float | None) -> None:
+        self._run([f"SET SESSION max_statement_time = {0 if seconds is None else float(seconds)}"])
+
+    def rollback(self) -> None:
+        self.conn.rollback()
+
+    def is_timeout(self, error: Exception) -> bool:
+        return getattr(error, "errno", None) == ER_STATEMENT_TIMEOUT
 
     def load(self, directory: Path) -> dict[str, float]:
         times: dict[str, float] = {}

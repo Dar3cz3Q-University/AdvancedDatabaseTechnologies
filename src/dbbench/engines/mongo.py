@@ -1,7 +1,11 @@
 import json
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
+import pymongo
 from pymongo import MongoClient
+from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 from dbbench.engines import mongo_docs
 from dbbench.engines.base import INDEX_PREFIX, EngineAdapter, SchemaObjects, stopwatch
@@ -24,6 +28,7 @@ class MongoAdapter(EngineAdapter):
             serverSelectionTimeoutMS=timeout_ms,
         )
         self.db = self.client[s.db_name]
+        self.timeout_s: float | None = None
         self.client.admin.command("ping")  # MongoClient connects lazily – fail here, not later
 
     def close(self) -> None:
@@ -56,6 +61,23 @@ class MongoAdapter(EngineAdapter):
             structures=set(self.db.list_collection_names()),
             indexes={index for _, index in self._indexes_by_collection()},
         )
+
+    @property
+    def handle(self) -> Database:
+        return self.db
+
+    def set_call_timeout(self, seconds: float | None) -> None:
+        self.timeout_s = seconds
+
+    def call_scope(self) -> AbstractContextManager:
+        # client-side operation timeout: a deadline for everything inside the block
+        return nullcontext() if self.timeout_s is None else pymongo.timeout(self.timeout_s)
+
+    def rollback(self) -> None:
+        pass  # no open transaction outside the scenario's own `with` blocks
+
+    def is_timeout(self, error: Exception) -> bool:
+        return isinstance(error, PyMongoError) and error.timeout
 
     def load(self, directory: Path) -> dict[str, float]:
         """insert_many in batches of documents built from the CSV files (reading the files
