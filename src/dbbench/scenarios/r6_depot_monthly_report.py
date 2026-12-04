@@ -97,5 +97,14 @@ class R6DepotMonthlyReport(Scenario):
         return db.run(MATCH, p)
 
     def normalize(self, result: object) -> object:
-        """Averages of doubles summed in a different order differ in the last bits."""
-        return [{**row, "avg_delivery_s": round(row["avg_delivery_s"], 3)} for row in result]
+        """Engines average in a different way, so the last bits differ, and rounding an
+        average that ends in exactly …5 (e.g. 1/16) then goes either way. Event times are
+        whole seconds: recover the exact total and divide it the same way for every engine."""
+        return [
+            {
+                **row,
+                "avg_delivery_s": round(row["avg_delivery_s"] * row["shipments"])
+                / row["shipments"],
+            }
+            for row in result
+        ]
