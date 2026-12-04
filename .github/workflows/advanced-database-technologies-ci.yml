@@ -1,6 +1,4 @@
-# Lint, unit tests, and for every DBMS: integration tests + a benchmark session on the small
-# dataset; finally `bench verify` compares the results of all four engines.
-name: CI
+name: Advanced Database Technologies CI
 
 on:
   push:
@@ -52,8 +50,8 @@ jobs:
       matrix:
         engine: [postgres, mariadb, mongo, neo4j]
     env:
-      DBBENCH_REQUIRE: ${{ matrix.engine }}  # integration tests fail instead of skipping
-      DB_CPUS: 2  # hosted runners have 2 vCPUs; CI checks results, not timings
+      DBBENCH_REQUIRE: ${{ matrix.engine }} # integration tests fail instead of skipping
+      DB_CPUS: 2 # hosted runners have 2 vCPUs; CI checks results, not timings
     steps:
       - uses: actions/checkout@v7
       - name: MariaDB Connector/C (to build the mariadb driver)
@@ -68,7 +66,6 @@ jobs:
           docker network create claude-mcp   # compose expects this external network
           ./db.sh up ${{ matrix.engine }}
       - run: uv run bench ping ${{ matrix.engine }}
-
       - name: Integration tests
         run: uv run pytest -m integration -k ${{ matrix.engine }} -rs
 
