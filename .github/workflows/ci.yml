@@ -53,6 +53,7 @@ jobs:
         engine: [postgres, mariadb, mongo, neo4j]
     env:
       DBBENCH_REQUIRE: ${{ matrix.engine }}  # integration tests fail instead of skipping
+      DB_CPUS: 2  # hosted runners have 2 vCPUs; CI checks results, not timings
     steps:
       - uses: actions/checkout@v7
       - name: MariaDB Connector/C (to build the mariadb driver)
