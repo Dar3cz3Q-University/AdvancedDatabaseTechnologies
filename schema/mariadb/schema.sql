@@ -35,7 +35,7 @@ CREATE TABLE facilities (
     address       VARCHAR(255) NOT NULL,
     latitude      DOUBLE       NOT NULL,
     longitude     DOUBLE       NOT NULL,
-    location      POINT        NOT NULL REF_SYSTEM_ID=4326
+    location      POINT REF_SYSTEM_ID=4326 NOT NULL
 );
 
 CREATE TABLE facility_connections (
@@ -58,7 +58,7 @@ CREATE TABLE lockers (
     address    VARCHAR(255) NOT NULL,
     latitude   DOUBLE       NOT NULL,
     longitude  DOUBLE       NOT NULL,
-    location   POINT        NOT NULL REF_SYSTEM_ID=4326,
+    location   POINT REF_SYSTEM_ID=4326 NOT NULL,
     status     VARCHAR(10)  NOT NULL CHECK (status IN ('ACTIVE', 'INACTIVE')),
     created_at DATETIME(3)  NOT NULL,
     KEY fk_lockers_depot (depot_id),
@@ -178,7 +178,7 @@ CREATE TABLE gps_positions (
     recorded_at DATETIME(3)  NOT NULL,
     latitude    DOUBLE       NOT NULL,
     longitude   DOUBLE       NOT NULL,
-    location    POINT        NOT NULL REF_SYSTEM_ID=4326,
+    location    POINT REF_SYSTEM_ID=4326 NOT NULL,
     speed_mps   DECIMAL(5,2) NOT NULL,
     heading     SMALLINT     NOT NULL,
     telemetry   JSON,

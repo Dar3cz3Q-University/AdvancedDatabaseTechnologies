@@ -95,10 +95,13 @@ class Neo4jAdapter(EngineAdapter):
     def drop_schema(self) -> None:
         # Community Edition has a single user database: delete the data in batches,
         # then every constraint and index (except the built-in token lookup indexes).
+        # Relationships first: DETACH DELETE of a node with thousands of them (a vehicle's
+        # GPS positions) would put them all in one batch and exceed the transaction memory.
         with self.driver.session() as session:
             session.run(
-                "MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
+                "MATCH ()-[r]->() CALL (r) { DELETE r } IN TRANSACTIONS OF 10000 ROWS"
             ).consume()
+            session.run("MATCH (n) CALL (n) { DELETE n } IN TRANSACTIONS OF 10000 ROWS").consume()
         for name in self._names("SHOW CONSTRAINTS YIELD name RETURN name"):
             self.driver.execute_query(f"DROP CONSTRAINT `{name}`")
         for name in self._names("SHOW INDEXES YIELD name, type WHERE type <> 'LOOKUP' RETURN name"):

@@ -38,7 +38,7 @@ Exact image tags (patch versions) are pinned when the environment is set up.
 | Timestamp | `TIMESTAMPTZ` | `DATETIME(3)` (UTC) | Date | DateTime |
 | Date | `DATE` | `DATE` | Date | Date |
 | Semi-structured | `JSONB` | `JSON` (alias of `LONGTEXT` + `JSON_VALID` check) | embedded document | String (serialized JSON) |
-| Point | `geography(Point, 4326)` | `POINT NOT NULL REF_SYSTEM_ID=4326` | GeoJSON Point | Point (WGS-84) |
+| Point | `geography(Point, 4326)` | `POINT REF_SYSTEM_ID=4326 NOT NULL` | GeoJSON Point | Point (WGS-84) |
 
 ---
 
