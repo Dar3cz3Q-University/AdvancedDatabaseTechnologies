@@ -14,7 +14,7 @@
     "--cap-add=NET_ADMIN",
     "--cap-add=NET_RAW",
     "--network=claude-mcp",
-    "--env-file=${localEnv:HOME}/.config/pi-configs/devcontainer.env"
+    "--env-file=${localEnv:HOME}/.config/advanced-database-technologies/devcontainer.env"
   ],
   "customizations": {
     "vscode": {
