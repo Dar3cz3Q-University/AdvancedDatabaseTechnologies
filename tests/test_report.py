@@ -14,7 +14,7 @@ TIMES = {
 }
 
 
-def _session(root, name: str, engine: str, failed: int = 0) -> None:
+def _session(root, name: str, engine: str, failed: int = 0, size: str = "small") -> None:
     directory = root / name
     directory.mkdir()
     lines = []
@@ -22,7 +22,7 @@ def _session(root, name: str, engine: str, failed: int = 0) -> None:
         for scenario, op, level in (("R1", "read", "easy"), ("C1", "create", "easy")):
             for run, times in enumerate(runs, start=1):
                 for ms in times:
-                    lines.append({"engine": engine, "size": "small", "phase": phase,
+                    lines.append({"engine": engine, "size": size, "phase": phase,
                                   "scenario": scenario, "op": op, "level": level, "run": run,
                                   "status": "ok", "wall_ms": ms, "server": {"x": 1}})  # fmt: skip
     for _ in range(failed):
@@ -41,7 +41,7 @@ def results(tmp_path):
 
 
 def test_summary_averages_the_run_means(results):
-    table = summary(measurements(sessions(results)))
+    table = summary(measurements(sessions([results])))
     assert table.height == 4 * 2 * 2  # engines × phases × scenarios
     assert list(table["engine"].unique(maintain_order=True)) == list(Engine)
     row = table.filter(
@@ -57,18 +57,27 @@ def test_summary_averages_the_run_means(results):
 
 
 def test_index_effect_is_time_without_over_time_with(results):
-    effect = index_effect(summary(measurements(sessions(results))))
+    effect = index_effect(summary(measurements(sessions([results]))))
     assert effect.height == 4 * 2
     assert effect["speedup"].to_list() == pytest.approx([2.0] * 8)
 
 
 def test_report_writes_csv_and_charts(results):
-    files = build_report(results, results / "report")
+    files = build_report([results], results / "report")
     names = {f.name for f in files}
     assert {"summary.csv", "indexes.csv", "level_small.png", "indexes_small.png",
             "op_read_small.png"} <= names  # fmt: skip
     assert not any(n.startswith("size_") for n in names)  # one size only
     assert all(f.stat().st_size > 0 for f in files)
+
+
+def test_report_over_several_directories(results, tmp_path_factory):
+    medium = tmp_path_factory.mktemp("medium")
+    for engine in Engine:
+        _session(medium, f"20260104-000000_{engine}_medium", engine, size="medium")
+    assert len(sessions([results, medium])) == 8
+    files = {f.name for f in build_report([results, medium], medium / "report")}
+    assert {"level_small.png", "level_medium.png", "size_read.png"} <= files
 
 
 def _scale_session(root, name: str, engine: str) -> None:
@@ -87,11 +96,11 @@ def test_scale_report(results):
 
     _scale_session(results, "20260101-000000_postgres_small_scale", "postgres")
     _scale_session(results, "20260102-000000_mariadb_small_scale", "mariadb")
-    assert len(sessions(results)) == 4  # CRUD sessions only
-    table = scale_summary(scale_sessions(results))
+    assert len(sessions([results])) == 4  # CRUD sessions only
+    table = scale_summary(scale_sessions([results]))
     assert table["engine"].to_list() == ["postgres", "mariadb"]
     row = table.row(0, named=True)
     assert (row["workers"], row["calls"], row["failed"]) == (2, 4, 0)
     assert row["throughput_per_s"] == pytest.approx(4 / 0.4)
-    files = {f.name for f in build_report(results, results / "report")}
+    files = {f.name for f in build_report([results], results / "report")}
     assert {"scale.csv", "scale_small.png"} <= files

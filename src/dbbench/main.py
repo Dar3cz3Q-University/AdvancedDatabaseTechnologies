@@ -196,15 +196,20 @@ def scale(
 
 @app.command()
 def report(
-    results: Annotated[Path, typer.Argument(help="Results directory, e.g. a matrix run.")],
+    results: Annotated[
+        list[Path], typer.Argument(help="Results directories, e.g. matrix runs (one per size).")
+    ],
     out: Annotated[
-        Path | None, typer.Option(help="Output directory (default: <results>/report).")
+        Path | None,
+        typer.Option(help="Output directory (default: <results>/report; required for several)."),
     ] = None,
 ) -> None:
     """Aggregate the newest session per engine and size into CSV files and charts."""
     from dbbench.report import build_report  # matplotlib only for this command
 
-    for path in build_report(results, out or results / "report"):
+    if out is None and len(results) > 1:
+        raise typer.BadParameter("--out is required with several results directories")
+    for path in build_report(results, out or results[0] / "report"):
         typer.echo(path)
 
 

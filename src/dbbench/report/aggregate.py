@@ -24,18 +24,29 @@ SCHEMA = {
 }
 
 
-def sessions(results_dir: Path) -> list[Path]:
-    """The newest session per engine and size in the directory (e.g. a matrix run)."""
-    return [d for size in SIZES for d in latest_sessions(results_dir, size)]
+def sessions(results_dirs: list[Path]) -> list[Path]:
+    """The newest session per engine and size across the directories (e.g. matrix runs)."""
+    found = [d for r in results_dirs for size in SIZES for d in latest_sessions(r, size)]
+    return _newest(found)
 
 
-def scale_sessions(results_dir: Path) -> list[Path]:
-    """The newest `bench scale` session per engine and size."""
+def scale_sessions(results_dirs: list[Path]) -> list[Path]:
+    """The newest `bench scale` session per engine and size across the directories."""
+    found = [
+        d
+        for r in results_dirs
+        for d in r.glob("*_*_*_scale")
+        if (d / "measurements.jsonl").exists()
+    ]
+    return _newest(found)
+
+
+def _newest(directories: list[Path]) -> list[Path]:
+    """One session per engine and size: the newest (names start with a timestamp)."""
     latest: dict[tuple[str, str], Path] = {}
-    for directory in sorted(results_dir.glob("*_*_*_scale")):
-        if (directory / "measurements.jsonl").exists():
-            _, engine, size, _ = directory.name.split("_")
-            latest[engine, size] = directory
+    for directory in sorted(directories, key=lambda d: d.name):
+        _, engine, size = directory.name.split("_")[:3]
+        latest[engine, size] = directory
     return list(latest.values())
 
 

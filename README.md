@@ -58,4 +58,7 @@ into `results/matrix-<time>/report/`:
 - `charts/` – per operation (`op_<op>_<size>.png`), per level (`level_<size>.png`), index
   effect (`indexes_<size>.png`), scalability (`scale_<size>.png`) and, with more than one size, per size (`size_<op>.png`).
 
+Sizes run as separate matrix runs can be reported together:
+`uv run bench report results/matrix-A results/matrix-B results/matrix-C --out results/report-all`.
+
 Inside the devcontainer, set `POSTGRES_HOST=postgres` (and the same for the other engines) in `.env`.
