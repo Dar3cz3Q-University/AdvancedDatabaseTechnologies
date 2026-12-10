@@ -163,6 +163,20 @@ def verify(
         raise typer.Exit(1)
 
 
+@app.command()
+def report(
+    results: Annotated[Path, typer.Argument(help="Results directory, e.g. a matrix run.")],
+    out: Annotated[
+        Path | None, typer.Option(help="Output directory (default: <results>/report).")
+    ] = None,
+) -> None:
+    """Aggregate the newest session per engine and size into CSV files and charts."""
+    from dbbench.report import build_report  # matplotlib only for this command
+
+    for path in build_report(results, out or results / "report"):
+        typer.echo(path)
+
+
 schema_app = typer.Typer(no_args_is_help=True, help="Schema: tables, collections, constraints.")
 indexes_app = typer.Typer(no_args_is_help=True, help="Test-phase indexes (ix_*).")
 app.add_typer(schema_app, name="schema")

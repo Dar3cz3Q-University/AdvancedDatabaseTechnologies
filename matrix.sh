@@ -4,14 +4,15 @@
 #   ./matrix.sh [--stats] --resume <dir>      continue it: finished sessions are skipped
 # <size>: small | medium | large
 # Per engine and size: ./db.sh up → bench run (both phases; it loads the data itself)
-# → ./db.sh down. After all engines of a size: bench verify.
+# → ./db.sh down. After all engines of a size: bench verify. At the end: bench report
+# (CSV and charts in <dir>/report/).
 # --stats: sample `docker stats` of the database container every 5 s into
 #          <dir>/stats_<engine>_<size>.jsonl.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 ENGINES=(postgres mariadb mongo neo4j)
-usage() { sed -n '2,9p' "$0"; exit 1; }
+usage() { sed -n '2,10p' "$0"; exit 1; }
 
 stats=false; dir=""
 while [ $# -gt 0 ]; do
@@ -82,4 +83,5 @@ for size in "${sizes[@]}"; do
   done
   uv run bench verify "$size" --results "$dir" || status=1
 done
+uv run bench report "$dir"
 exit $status
