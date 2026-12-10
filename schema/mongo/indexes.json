@@ -1,0 +1,18 @@
+{
+  "_comment": "Test-phase indexes (\"with indexes\") – db-design.md §4.4. Every name starts with ix_: drop_indexes() removes exactly these.",
+  "indexes": [
+    {"collection": "shipments",    "name": "ix_shipments_sender_created",   "keys": [["senderId", 1], ["createdAt", 1]]},
+    {"collection": "shipments",    "name": "ix_shipments_status_updated",   "keys": [["status", 1], ["updatedAt", 1]]},
+    {"collection": "shipments",    "name": "ix_shipments_route",            "keys": [["routeId", 1]]},
+    {"collection": "shipments",    "name": "ix_shipments_source_locker",    "keys": [["sourceLockerId", 1]]},
+    {"collection": "shipments",    "name": "ix_shipments_target_locker",    "keys": [["targetLockerId", 1]]},
+    {"collection": "shipments",    "name": "ix_shipments_events_status_time", "keys": [["events.status", 1], ["events.eventTime", 1]]},
+    {"collection": "lockers",      "name": "ix_lockers_location",           "keys": [["location", "2dsphere"]]},
+    {"collection": "lockers",      "name": "ix_lockers_depot",              "keys": [["depotId", 1]]},
+    {"collection": "routes",       "name": "ix_routes_stops_locker",        "keys": [["stops.lockerId", 1]]},
+    {"collection": "facilities",   "name": "ix_facilities_location",        "keys": [["location", "2dsphere"]]},
+    {"collection": "gpsPositions", "name": "ix_gps_positions_vehicle_time", "keys": [["vehicleId", 1], ["recordedAt", 1]]},
+    {"collection": "gpsPositions", "name": "ix_gps_positions_time",         "keys": [["recordedAt", 1]]},
+    {"collection": "gpsPositions", "name": "ix_gps_positions_location",     "keys": [["location", "2dsphere"]]}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_comment": "Document model – docs/infra/db/db-design.md §4. Collections and the indexes that are always present (the same unique business keys as in SQL). Test-phase indexes are in indexes.json.",
+  "collections": [
+    "customers",
+    "tariffs",
+    "facilities",
+    "lockers",
+    "shipments",
+    "vehicles",
+    "drivers",
+    "routes",
+    "gpsPositions"
+  ],
+  "indexes": [
+    {"collection": "customers",  "name": "uk_customers_email",            "keys": [["email", 1]],              "unique": true},
+    {"collection": "facilities", "name": "uk_facilities_code",            "keys": [["code", 1]],               "unique": true},
+    {"collection": "lockers",    "name": "uk_lockers_code",               "keys": [["code", 1]],               "unique": true},
+    {"collection": "shipments",  "name": "uk_shipments_tracking_number",  "keys": [["trackingNumber", 1]],     "unique": true},
+    {"collection": "vehicles",   "name": "uk_vehicles_registration_number", "keys": [["registrationNumber", 1]], "unique": true},
+    {"collection": "drivers",    "name": "uk_drivers_license_number",     "keys": [["licenseNumber", 1]],      "unique": true}
+  ]
+}

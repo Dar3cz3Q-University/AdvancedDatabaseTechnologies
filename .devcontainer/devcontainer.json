@@ -9,10 +9,12 @@
       "ZSH_IN_DOCKER_VERSION": "1.2.0"
     }
   },
+  "initializeCommand": "${localWorkspaceFolder}/.devcontainer/initialize.sh",
   "runArgs": [
     "--cap-add=NET_ADMIN",
     "--cap-add=NET_RAW",
-    "--network=claude-mcp"
+    "--network=claude-mcp",
+    "--env-file=${localEnv:HOME}/.config/advanced-database-technologies/devcontainer.env"
   ],
   "customizations": {
     "vscode": {
@@ -22,7 +24,8 @@
         "esbenp.prettier-vscode",
         "eamodio.gitlens",
         "anthropic.claude-code",
-        "ms-python.vscode-pylance"
+        "ms-python.vscode-pylance",
+        "ms-python.python"
       ],
       "settings": {
         "editor.formatOnSave": true,
@@ -56,6 +59,7 @@
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
     "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "UV_PROJECT_ENVIRONMENT": "/home/node/.venvs/dbbench",
     "POWERLEVEL9K_DISABLE_GITSTATUS": "true"
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",

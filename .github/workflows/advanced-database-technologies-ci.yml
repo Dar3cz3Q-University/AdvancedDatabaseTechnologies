@@ -1,0 +1,107 @@
+name: Advanced Database Technologies CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      # only the dev tools – no need to build the mariadb driver
+      - run: uv sync --locked --only-group dev
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync ruff format --check
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: MariaDB Connector/C (to build the mariadb driver)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmariadb-dev
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -m "not integration" -rs
+
+  engine:
+    name: ${{ matrix.engine }}
+    needs: [lint, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [postgres, mariadb, mongo, neo4j]
+    env:
+      DBBENCH_REQUIRE: ${{ matrix.engine }} # integration tests fail instead of skipping
+      DB_CPUS: 2 # hosted runners have 2 vCPUs; CI checks results, not timings
+    steps:
+      - uses: actions/checkout@v7
+      - name: MariaDB Connector/C (to build the mariadb driver)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmariadb-dev
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+
+      - name: Start ${{ matrix.engine }}
+        run: |
+          docker network create claude-mcp   # compose expects this external network
+          ./db.sh up ${{ matrix.engine }}
+      - run: uv run bench ping ${{ matrix.engine }}
+      - name: Integration tests
+        run: uv run pytest -m integration -k ${{ matrix.engine }} -rs
+
+      - name: Generate the small dataset
+        run: uv run bench generate small
+      - name: Seed (checks row counts against the manifest)
+        run: uv run bench seed ${{ matrix.engine }} small
+      - name: Benchmark session
+        run: uv run bench run ${{ matrix.engine }} small
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.engine }}
+          path: results/
+          if-no-files-found: ignore
+      - name: Database logs
+        if: failure()
+        run: docker compose --profile ${{ matrix.engine }} logs --tail 300
+
+  verify:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: MariaDB Connector/C (the CLI imports every driver)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmariadb-dev
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: results-*
+          path: results/
+          merge-multiple: true
+      - name: Same results in every engine
+        run: uv run bench verify small

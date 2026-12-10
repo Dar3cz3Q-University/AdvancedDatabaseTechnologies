@@ -16,7 +16,7 @@ Scenario IDs match the business analysis, so the index tables in db-design still
 
 The level describes how **logically** complex the operation is, not how fast it runs. An Easy scenario can still be expensive without the right index (see D6).
 
-The difficulty levels are separate from the **dataset sizes** (small / medium / large = 500k / 1M / 10M records). Each scenario runs on every dataset size.
+The difficulty levels are separate from the **dataset sizes** (small / medium / large = 500k / 1M / 10M GPS positions, with 50k / 100k / 1M shipments; see the [architecture](../test-app/architecture.md#33-data-generator-and-loaders-datagen)). Each scenario runs on every dataset size.
 
 ---
 
@@ -148,7 +148,7 @@ There are 2 scenarios per operation and level, so results can be compared both b
 ### D5 – Remove a retired vehicle with its GPS history
 - **Input**: id of a vehicle with status `RETIRED`.
 - **Operation**: delete the vehicle, which removes its GPS positions (about 10M / number of vehicles), and set `routes.vehicle_id` to `NULL`.
-- **MongoDB**: transaction with `deleteMany` on `gpsPositions`, `updateMany` on `routes` (`vehicleId: null`), then `deleteOne`. **Neo4j**: `DETACH DELETE` the vehicle and its `GpsPosition` nodes, in batches at the large size.
+- **All engines**: the GPS positions are deleted in batches of 10,000, each committed (see §3); SQL then deletes the vehicle (`ON DELETE SET NULL` clears `routes.vehicle_id`). **MongoDB**: `deleteMany` per batch, then a transaction with `updateMany` on `routes` (`$unset: vehicleId`, as optional fields are left out) and `deleteOne`. **Neo4j**: `DETACH DELETE` of the `GpsPosition` nodes with `CALL { … } IN TRANSACTIONS`, then of the vehicle.
 - **Indexes**: `gps_positions (vehicle_id, recorded_at)`.
 - **What it shows**: a medium-sized cascade over the largest table, and the cost of deleting many nodes and relationships in a graph.
 
@@ -174,14 +174,15 @@ There are 2 scenarios per operation and level, so results can be compared both b
 ### R3 – Nearest lockers with a free compartment
 - **Input**: point (lon, lat), size class, N = 5, maximum radius (e.g. 5 km).
 - **Operation**: the N nearest `ACTIVE` lockers that have at least one `FREE` compartment of the size class, with the distance and the number of free compartments.
-- **PostGIS**: `ST_DWithin` + `ORDER BY location <-> point` (KNN uses the index). **MariaDB**: bounding-box prefilter (`MBRContains`) + `ORDER BY ST_Distance_Sphere`. **MongoDB**: `$geoNear` + `compartments: {$elemMatch}`. **Neo4j**: `point.distance()` with the point index + an `EXISTS { (l)-[:HAS_COMPARTMENT]->(c {…}) }` subquery.
+- **PostGIS**: `ST_DWithin` + `ORDER BY location <-> point` (KNN uses the index). **MariaDB**: bounding-box prefilter (`MBRContains`) + `ORDER BY ST_Distance_Sphere`. **MongoDB**: `$geoWithin` `$centerSphere` + `compartments: {$elemMatch}`, then the distance computed in the pipeline (`$geoNear` would fail without the 2dsphere index, in the phase without indexes). **Neo4j**: `point.distance()` with the point index + an `EXISTS { (l)-[:HAS_COMPARTMENT]->(c {…}) }` subquery.
+- **Distance**: every engine computes the great-circle distance on the same sphere (the PostGIS mean Earth radius, 6,371,008.8 m), so all engines return the same lockers in the same order. MariaDB passes the radius to `ST_Distance_Sphere`; MongoDB and Neo4j use the haversine formula (Neo4j's `point.distance` uses a different radius, so it is only the prefilter, with a 1% margin). C5 and U6 use the same distance.
 - **Indexes**: spatial index on `lockers.location`, `compartments (locker_id, size_class, status)`.
 - **What it shows**: geospatial capabilities of each engine. This is the same kind of query as hypothesis query Q3.
 
 ### R5 – Shortest path between two lockers
 - **Input**: source and target locker id (in different regions).
 - **Operation**: route locker → depot → facilities linked by `facility_connections` → depot → locker with the minimum total `distance_m`. Return the facility sequence, the total distance and the total transit time.
-- **SQL**: `WITH RECURSIVE` with a path array, a cycle check and a depth limit, then `ORDER BY` total distance `LIMIT 1`. **MongoDB**: `$graphLookup` finds the reachable facilities; the weighted path is chosen in the script (a limitation of the model). **Neo4j**: `apoc.algo.dijkstra` (weighted) or `SHORTEST` (by number of hops).
+- **SQL**: `WITH RECURSIVE` with a path array, a cycle check and a depth limit, then `ORDER BY` total distance `LIMIT 1`. The depth limit is 8 hops: the longest optimal path between two depots has 6 (a unit test checks this). **MongoDB**: `$graphLookup` finds the reachable facilities; the weighted path is chosen in the script (a limitation of the model). **Neo4j**: `apoc.algo.dijkstra` (weighted) or `SHORTEST` (by number of hops).
 - **What it shows**: graph traversal, where the graph model is expected to win. The facility network is small and does not grow with the dataset size, so time differences come from the engines, not from data volume.
 
 ### U2 – Bulk status update of all shipments on a route
@@ -198,19 +199,19 @@ There are 2 scenarios per operation and level, so results can be compared both b
   2. for each size class among the pending shipments, find the nearest `ACTIVE` locker with a free compartment of that size (as in R3);
   3. update `target_locker_id` of all pending shipments;
   4. insert an event per shipment with `details = {"reason": "LOCKER_INACTIVE", "previousTargetLockerId": …, "newTargetLockerId": …}`.
-- **MongoDB**: several operations in a transaction. **Neo4j**: rewire the `TO` relationships.
+- **MongoDB**: several operations in a transaction; `updateMany` with an update pipeline per size class (the event takes the shipment's `$status`). **Neo4j**: one query that rewires the `TO` relationships.
 - **Indexes**: `shipments (target_locker_id)`, spatial index on `lockers.location`.
 - **What it shows**: one business operation that combines a spatial search, a bulk update and semi-structured data.
 
 ### D2 – Purge GPS positions older than N days
-- **Input**: a cutoff date chosen so that about 10% of `gps_positions` is deleted. Using the same percentage keeps dataset sizes comparable.
+- **Input**: a cutoff date. GPS positions cover 50 days and each call moves the cutoff one day forward, so it deletes the oldest remaining day: about 2% of `gps_positions`. The same share at every size keeps the sizes comparable, and successive calls never delete the same rows.
 - **Operation**: range delete on `recorded_at`, in batches of 10,000 (see [section 3](#3-execution-rules)).
 - **SQL**: `DELETE … WHERE recorded_at < ?` in batches. **MongoDB**: `deleteMany` (a TTL index would be the production choice, but it cannot be measured). **Neo4j**: `CALL { … DETACH DELETE … } IN TRANSACTIONS OF 10000 ROWS`.
 - **Indexes**: `gps_positions (recorded_at)`. Each other index on the table adds maintenance cost, so this scenario shows the write cost of indexes (hypothesis H1 in the requirements).
 - **What it shows**: mass deletion from the largest table.
 
 ### D3 – Archive picked-up shipments older than N months
-- **Input**: a cutoff chosen so that about 10% of shipments match `status = 'PICKED_UP' AND updated_at < cutoff`.
+- **Input**: a cutoff for `status = 'PICKED_UP' AND updated_at < cutoff`. Each call moves the cutoff 10 days forward, so it deletes the picked-up shipments of the next 10 days of the 18-month history: about 2% of shipments.
 - **Operation**: delete the matching shipments; their tracking events (about 6 per shipment) are removed by the cascade. Exporting to an archive is out of scope; only the delete is measured.
 - **SQL**: batched `DELETE` + `CASCADE` to `tracking_events`. **MongoDB**: `deleteMany` (events are embedded, so there is no cascade). **Neo4j**: batched `DETACH DELETE` of each shipment and its event nodes.
 - **Indexes**: `shipments (status, updated_at)`, `tracking_events (shipment_id, …)` for the cascade.
@@ -254,6 +255,4 @@ These scenarios rely on indexes that [db-design.md](../infra/db/db-design.md) do
 
 | DBMS | Index | Scenario |
 |---|---|---|
-| MongoDB | `shipments { sourceLockerId: 1 }`, `{ targetLockerId: 1 }` | D6, U6, R6 |
-| MongoDB | `routes { "stops.lockerId": 1 }` | D6 |
 | SQL, MongoDB | `routes (route_date, driver_id)`, `routes (route_date, vehicle_id)` – optional, `routes` grows by about depots × days | C5 |
