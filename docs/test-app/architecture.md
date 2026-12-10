@@ -203,7 +203,7 @@ The metrics are not equal across engines (e.g. PostgreSQL pages vs WiredTiger ca
 - Per phase: `load_s` / `load_total_s`, `index_creation_s` (indexes phase), `storage` after load and index creation, `telemetry_noise`.
 - `storage`: PostgreSQL `pg_database_size`, `pg_table_size` / `pg_indexes_size` of the tables; MariaDB `information_schema.TABLES` `DATA_LENGTH` / `INDEX_LENGTH` (InnoDB estimates; the primary key is part of the data); MongoDB `dbStats` after `fsync` (`dataSize` uncompressed, `storageSize`, `indexSize`); Neo4j `apoc.monitor.store()` after a checkpoint (store files, without indexes). When an engine cannot report a value, the error is stored in its place and the session goes on.
 
-Container CPU and RAM (`docker stats`) can only be read on the host, because the devcontainer has no access to Docker. It is an optional host-side script (step 9).
+Container CPU and RAM (`docker stats`) are read on the host: `matrix.sh --stats` (step 9) samples the database container every 5 s into `stats_<engine>_<size>.jsonl` of the matrix run.
 
 ### 5.4 Query plans (`plans/`)
 

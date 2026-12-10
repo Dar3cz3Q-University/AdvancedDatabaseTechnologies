@@ -33,4 +33,15 @@ uv run bench run postgres small    # both phases, all scenarios → results/<ses
 After running the same size on every engine, `uv run bench verify small` checks that all
 engines returned the same results.
 
+## Full matrix
+
+`matrix.sh` runs every engine on the given sizes without manual steps (one database at a
+time: up → `bench run` → down, then `bench verify`), in its own `results/matrix-<time>/`:
+
+```bash
+./matrix.sh small                              # or: ./matrix.sh small medium large
+./matrix.sh --resume results/matrix-<time>     # after an interruption: skips finished sessions
+./matrix.sh --stats small                      # also samples `docker stats` every 5 s
+```
+
 Inside the devcontainer, set `POSTGRES_HOST=postgres` (and the same for the other engines) in `.env`.
