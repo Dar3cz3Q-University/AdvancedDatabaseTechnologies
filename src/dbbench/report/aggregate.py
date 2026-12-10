@@ -29,6 +29,41 @@ def sessions(results_dir: Path) -> list[Path]:
     return [d for size in SIZES for d in latest_sessions(results_dir, size)]
 
 
+def scale_sessions(results_dir: Path) -> list[Path]:
+    """The newest `bench scale` session per engine and size."""
+    latest: dict[tuple[str, str], Path] = {}
+    for directory in sorted(results_dir.glob("*_*_*_scale")):
+        if (directory / "measurements.jsonl").exists():
+            _, engine, size, _ = directory.name.split("_")
+            latest[engine, size] = directory
+    return list(latest.values())
+
+
+def scale_summary(directories: list[Path]) -> pl.DataFrame:
+    """Per size, engine, scenario and number of clients: throughput (measured calls that
+    succeeded ÷ seconds from the common start to the last call's end) and latency."""
+    keys = ["size", "engine", "scenario", "op", "level", "workers"]
+    rows = [m for d in directories for m in read_measurements(d)]
+    if not rows:
+        return pl.DataFrame()
+    calls = pl.DataFrame(
+        [{k: m[k] for k in [*keys, "status", "start_ms", "wall_ms"]} for m in rows]
+    )
+    ok = pl.col("status") == "ok"
+    table = calls.group_by(keys).agg(
+        calls=ok.sum(),
+        failed=(~ok).sum(),
+        duration_s=(pl.col("start_ms") + pl.col("wall_ms")).max() / 1000,
+        p50_ms=pl.col("wall_ms").filter(ok).quantile(0.5, "linear"),
+        p95_ms=pl.col("wall_ms").filter(ok).quantile(0.95, "linear"),
+    )
+    table = table.with_columns(throughput_per_s=pl.col("calls") / pl.col("duration_s"))
+    return _ordered(table).select(
+        "size", "engine", "scenario", "op", "level", "title", "workers", "calls", "failed",
+        "throughput_per_s", "p50_ms", "p95_ms",
+    )  # fmt: skip
+
+
 def measurements(directories: list[Path]) -> pl.DataFrame:
     rows = [{k: m.get(k) for k in SCHEMA} for d in directories for m in read_measurements(d)]
     return pl.DataFrame(rows, schema=SCHEMA)
@@ -81,7 +116,8 @@ def index_effect(table: pl.DataFrame) -> pl.DataFrame:
 
 
 def _ordered(table: pl.DataFrame) -> pl.DataFrame:
-    """Sizes small → large, engines and phases as defined, scenarios in run order; adds titles."""
+    """Sizes small → large, engines and phases as defined, scenarios in run order, then the
+    number of clients; adds titles."""
     registered = scenarios()
     orders = {
         "size": list(SIZES),
@@ -94,6 +130,8 @@ def _ordered(table: pl.DataFrame) -> pl.DataFrame:
         pl.col(k).replace_strict(orders[k], list(range(len(orders[k]))), default=len(orders[k]))
         for k in keys
     ]
+    if "workers" in table.columns:
+        rank.append(pl.col("workers"))
     titles = {s.id: s.title for s in registered}
     return table.sort(rank).with_columns(
         title=pl.col("scenario").replace_strict(titles, default="")

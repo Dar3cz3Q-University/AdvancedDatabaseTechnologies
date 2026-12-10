@@ -1,4 +1,5 @@
-"""Charts of the aggregates (PNG): per operation, per level, per size, and the index effect.
+"""Charts of the aggregates (PNG): per operation, per level, per size, the index effect and
+scalability.
 Times span from tenths of a millisecond to seconds, so every time axis is logarithmic."""
 
 import math
@@ -22,7 +23,9 @@ COLORS = {  # the same colour per engine in every chart
 PHASE_TITLES = {Phase.NO_INDEXES: "without indexes", Phase.INDEXES: "with indexes"}
 
 
-def write_charts(table: pl.DataFrame, effect: pl.DataFrame, out: Path) -> list[Path]:
+def write_charts(
+    table: pl.DataFrame, effect: pl.DataFrame, scale: pl.DataFrame, out: Path
+) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     sizes = [s for s in SIZES if s in set(table["size"])]
     files = []
@@ -36,7 +39,39 @@ def write_charts(table: pl.DataFrame, effect: pl.DataFrame, out: Path) -> list[P
     if len(sizes) > 1:  # one size is a single point per line
         for op in Op:
             files.append(_save(_by_size(table, op, sizes), out / f"size_{op}.png"))
+    for size in [s for s in SIZES if not scale.is_empty() and s in set(scale["size"])]:
+        rows = scale.filter(pl.col("size") == size)
+        files.append(_save(_scaling(rows, size), out / f"scale_{size}.png"))
     return files
+
+
+def _scaling(rows: pl.DataFrame, size: str):
+    """Per scenario: throughput (top) and p95 latency (bottom) against the number of clients."""
+    ids = list(dict.fromkeys(rows["scenario"]))
+    fig, axes = plt.subplots(2, len(ids), figsize=(3.2 * len(ids), 6), squeeze=False)
+    for col, scenario in enumerate(ids):
+        for row, (metric, label) in enumerate(
+            [("throughput_per_s", "calls per second"), ("p95_ms", "p95 latency [ms]")]
+        ):
+            ax = axes[row][col]
+            for engine in Engine:
+                line = rows.filter((pl.col("scenario") == scenario) & (pl.col("engine") == engine))
+                ax.plot(line["workers"], line[metric], marker="o", label=engine,
+                        color=COLORS[engine])  # fmt: skip
+            workers = sorted(set(rows["workers"]))
+            ax.set_xscale("log", base=2)
+            ax.set_xticks(workers, [str(w) for w in workers])
+            ax.set_yscale("log")
+            ax.grid(which="major", alpha=0.3)
+            if row == 0:
+                ax.set_title(scenario)
+            else:
+                ax.set_xlabel("concurrent clients")
+            if col == 0:
+                ax.set_ylabel(f"{label}, log scale")
+    axes[0][-1].legend(frameon=False, fontsize="small")
+    fig.suptitle(f"Scalability – {size} dataset")
+    return fig
 
 
 def _by_scenario(rows: pl.DataFrame, op: Op, size: str):

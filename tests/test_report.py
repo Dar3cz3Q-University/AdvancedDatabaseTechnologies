@@ -69,3 +69,29 @@ def test_report_writes_csv_and_charts(results):
             "op_read_small.png"} <= names  # fmt: skip
     assert not any(n.startswith("size_") for n in names)  # one size only
     assert all(f.stat().st_size > 0 for f in files)
+
+
+def _scale_session(root, name: str, engine: str) -> None:
+    """2 clients: 2 calls each from the common start, the last one ends at 400 ms."""
+    directory = root / name
+    directory.mkdir()
+    calls = [(1, 0, 100), (1, 100, 100), (2, 0, 150), (2, 150, 250)]
+    lines = [{"engine": engine, "size": "small", "scenario": "R1", "op": "read", "level": "easy",
+              "workers": 2, "worker": w, "status": "ok", "start_ms": s, "wall_ms": ms}
+             for w, s, ms in calls]  # fmt: skip
+    (directory / "measurements.jsonl").write_text("".join(json.dumps(m) + "\n" for m in lines))
+
+
+def test_scale_report(results):
+    from dbbench.report.aggregate import scale_sessions, scale_summary
+
+    _scale_session(results, "20260101-000000_postgres_small_scale", "postgres")
+    _scale_session(results, "20260102-000000_mariadb_small_scale", "mariadb")
+    assert len(sessions(results)) == 4  # CRUD sessions only
+    table = scale_summary(scale_sessions(results))
+    assert table["engine"].to_list() == ["postgres", "mariadb"]
+    row = table.row(0, named=True)
+    assert (row["workers"], row["calls"], row["failed"]) == (2, 4, 0)
+    assert row["throughput_per_s"] == pytest.approx(4 / 0.4)
+    files = {f.name for f in build_report(results, results / "report")}
+    assert {"scale.csv", "scale_small.png"} <= files

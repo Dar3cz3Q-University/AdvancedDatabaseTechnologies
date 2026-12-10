@@ -1,4 +1,5 @@
-"""`bench generate`: writes data/<size>/ – one CSV per table, params/<scenario>.json, manifest.json.
+"""`bench generate`: writes data/<size>/ – one CSV per table, params/<scenario>.json,
+params/scale/<scenario>.json (bench scale), manifest.json.
 
 CSV format (the loaders rely on it): header row, comma separator, `"` quoting, UTF-8; an empty
 unquoted field is NULL; timestamps `YYYY-MM-DD HH:MM:SS` in UTC; dates `YYYY-MM-DD`; JSON
@@ -28,12 +29,15 @@ def generate(size: Size, seed: int, out_dir: Path) -> dict:
 
     pools = params.build_pools(ds, counts)
     params.write_pools(pools, out_dir / "params")
+    scale_pools = params.build_scale_pools(ds, counts)
+    params.write_pools(scale_pools, out_dir / "params" / params.SCALE_DIR)
     manifest = {
         "size": size.name,
         "seed": seed,
         "end": iso(int(END.timestamp())),
         "counts": counts,
         "pools": {scenario: len(rows) for scenario, rows in pools.items()},
+        "scale_pools": {scenario: len(rows) for scenario, rows in scale_pools.items()},
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest

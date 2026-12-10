@@ -164,6 +164,16 @@ After loading (and creating the indexes) the runner records the storage size and
 
 ---
 
+### 3.5 Scalability test (`scale.py`, `bench scale`)
+
+A separate session, `results/<time>_<engine>_<size>_scale/`, on freshly loaded data with the test-phase indexes. For each scenario (default R1, R3, R6: point, geo and aggregate read; C4: insert; U1: row update + event insert) and each number of clients N (default 1, 4, 16):
+
+- N client **processes** (not threads, so the Python GIL does not limit the clients), each with its own connection;
+- each runs its warm-up calls (default 2), then all wait at a barrier and run their measured calls (default 25) from the common start;
+- every call gets its own parameter set. Reads repeat their CRUD pool; writes take unused sets from the larger pools in `params/scale/` (C4: 1,000 new positions; U1: every shipment whose next status has a facility – DROPPED_OFF → COLLECTED, COLLECTED → IN_HUB, IN_HUB → OUT_FOR_DELIVERY).
+
+`measurements.jsonl` has one line per measured call with `workers`, `worker`, `start_ms` (from the common start) and `wall_ms`. Throughput = successful calls ÷ time from the common start to the end of the last call; the report adds p50 / p95 latency per N. No digests or telemetry: the concurrent calls of one N are not comparable one by one. The clients run on the same host as the database, so at high N they compete with it for CPU; `matrix.sh --stats` shows the container's share.
+
 ## 4. Timing Rules
 
 | Included in the measured time | Excluded |

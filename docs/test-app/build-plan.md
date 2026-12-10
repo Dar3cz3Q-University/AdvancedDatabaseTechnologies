@@ -20,6 +20,6 @@ Each step ends with a **Verify** check that shows the step works.
 | 9 | **Full-matrix automation** | host script: for each engine × size → `db.sh up` → `bench seed` → `bench run` (both phases) → `db.sh down`; resumable; optional `docker stats` sampler | one complete run of the small size on all engines without manual steps |
 | 10 | **Reporting** | `bench report`: aggregate JSONL → CSV (mean / min / max of runs, p50 / p95), before-vs-after-index comparison, charts per operation / level / size | charts and CSV generated from the step 9 results |
 | 11 | **Hypothesis experiment** | queries Q1–Q3 with variants A/B/C (PostgreSQL, MariaDB) as scenarios with their own index profiles | results for 3 sizes; acceptance criteria from the business analysis evaluated |
-| 12 | **Scalability tests** (advanced element) | runner option `--workers N` (concurrent clients), throughput and latency per N | results for e.g. N = 1, 4, 16 on selected scenarios |
+| 12 | **Scalability tests** (advanced element) | `bench scale` (N concurrent client processes per scenario, its own session), throughput and latency per N | results for e.g. N = 1, 4, 16 on selected scenarios |
 
 Steps 11 and 12 can be swapped or reduced; requirement 16 needs at least two advanced elements. Test automation (step 9) and semi-structured data (scenarios C4, U4, U6) already cover two.

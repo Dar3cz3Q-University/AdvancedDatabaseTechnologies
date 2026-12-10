@@ -29,7 +29,9 @@ from dbbench.datagen.spec import (
 )
 from dbbench.datagen.tables import (
     COLLECTED,
+    DROPPED_OFF,
     IN_HUB,
+    OUT_FOR_DELIVERY,
     SIZE_CLASSES,
     STATUSES,
     TARIFF_PRICES,
@@ -77,6 +79,29 @@ def build_pools(ds: Dataset, counts: dict[str, int]) -> dict[str, list[dict]]:
         assert len(rows) == pool_size(scenario), scenario
         pools[scenario] = [{"id": f"{scenario}-{i:04d}", **p} for i, p in enumerate(rows, start=1)]
     return pools
+
+
+SCALE_DIR = "scale"  # params/scale/: pools of bench scale
+SCALE_C4_POOL = 1_000
+
+
+def build_scale_pools(ds: Dataset, counts: dict[str, int]) -> dict[str, list[dict]]:
+    """Pools of the write scenarios for `bench scale` (params/scale/): it runs N clients at
+    once and needs more parameter sets than the CRUD pools. It is a session of its own on
+    freshly loaded data, so these ids may repeat the ones of the CRUD pools."""
+    ids = Ids(counts)
+    ctx = _Context(ds)
+    builders = {
+        "C4": lambda r: _c4(ctx, r, ids, SCALE_C4_POOL),
+        "U1": lambda r: _u1_scale(ctx, r, ids),
+    }
+    return {
+        scenario: [
+            {"id": f"{scenario}-S{i:04d}", **p}
+            for i, p in enumerate(build(rng(ds.seed, f"scale-{scenario}")), start=1)
+        ]
+        for scenario, build in builders.items()
+    }
 
 
 def write_pools(pools: dict[str, list[dict]], directory: Path) -> None:
@@ -395,6 +420,35 @@ def _u1(ctx: _Context, r, ids: Ids, n: int) -> list[dict]:
                 "expected_status": STATUSES[COLLECTED],
                 "new_status": STATUSES[IN_HUB],
                 "facility_id": hub,
+                "event_id": ids.take("tracking_events"),
+                "event_time": ctx.now(i),
+            }
+        )
+    return rows
+
+
+def _u1_scale(ctx: _Context, r, ids: Ids) -> list[dict]:
+    """Every shipment whose next status has a facility (as in the generated events):
+    DROPPED_OFF → COLLECTED at the source depot, COLLECTED → IN_HUB at its hub,
+    IN_HUB → OUT_FOR_DELIVERY at the target depot; in random order."""
+    transitions = {
+        STATUSES[DROPPED_OFF]: (STATUSES[COLLECTED], lambda src, tgt: src),
+        STATUSES[COLLECTED]: (STATUSES[IN_HUB], lambda src, tgt: ctx.hub_of_depot[src]),
+        STATUSES[IN_HUB]: (STATUSES[OUT_FOR_DELIVERY], lambda src, tgt: tgt),
+    }
+    shipments = ctx.shipments.filter(pl.col("status").is_in(list(transitions))).sort("id")
+    rows = []
+    for i, k in enumerate(r.permutation(shipments.height)):
+        s = shipments.row(int(k), named=True)
+        new_status, facility = transitions[s["status"]]
+        src = ctx.locker_depot[s["source_locker_id"] - 1]
+        tgt = ctx.locker_depot[s["target_locker_id"] - 1]
+        rows.append(
+            {
+                "tracking_number": s["tracking_number"],
+                "expected_status": s["status"],
+                "new_status": new_status,
+                "facility_id": facility(src, tgt),
                 "event_id": ids.take("tracking_events"),
                 "event_time": ctx.now(i),
             }

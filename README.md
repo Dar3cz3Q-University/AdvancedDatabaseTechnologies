@@ -43,6 +43,7 @@ time: up → `bench run` → down, then `bench verify`; at the end `bench report
 ./matrix.sh small                              # or: ./matrix.sh small medium large
 ./matrix.sh --resume results/matrix-<time>     # after an interruption: skips finished sessions
 ./matrix.sh --stats small                      # also samples `docker stats` every 5 s
+./matrix.sh --scale small                      # also bench scale (1, 4, 16 concurrent clients)
 ```
 
 `bench report` (also on its own: `uv run bench report results/matrix-<time>`) aggregates the newest session per engine and size
@@ -52,7 +53,9 @@ into `results/matrix-<time>/report/`:
   slowest run mean, p50 / p95 of all calls, failed calls;
 - `indexes.csv` – mean time without and with the test-phase indexes, `speedup` (> 1: faster
   with indexes);
+- `scale.csv` – with `bench scale` sessions: throughput and p50 / p95 per scenario and number
+  of clients;
 - `charts/` – per operation (`op_<op>_<size>.png`), per level (`level_<size>.png`), index
-  effect (`indexes_<size>.png`) and, with more than one size, per size (`size_<op>.png`).
+  effect (`indexes_<size>.png`), scalability (`scale_<size>.png`) and, with more than one size, per size (`size_<op>.png`).
 
 Inside the devcontainer, set `POSTGRES_HOST=postgres` (and the same for the other engines) in `.env`.

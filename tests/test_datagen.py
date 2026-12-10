@@ -311,3 +311,30 @@ def test_history_for_reports_and_purges(t, pools):
             ((times >= a) & (times < b)).sum() for a, b in zip(cutoffs, cutoffs[1:], strict=False)
         ]
         assert all(0 < n < 0.05 * len(times) for n in sizes), scenario
+
+
+def test_scale_pools(out, t):
+    """bench scale: more write parameter sets, valid transitions, fresh unique ids."""
+    c4 = load_pool(out / "params" / "scale", "C4")
+    u1 = load_pool(out / "params" / "scale", "U1")
+    assert len(c4) == 1000
+    assert len(ids_of(c4, "gps_id")) == len(set(ids_of(c4, "gps_id")))
+    assert min(ids_of(c4, "gps_id")) > t["gps_positions"]["id"].max()
+
+    nxt = {"DROPPED_OFF": "COLLECTED", "COLLECTED": "IN_HUB", "IN_HUB": "OUT_FOR_DELIVERY"}
+    assert len(u1) == shipments_by(t, "status", list(nxt)).height  # every such shipment
+    sets = pl.DataFrame(u1).join(t["shipments"], on="tracking_number")
+    assert (sets["status"] == sets["expected_status"]).all()
+    assert (sets["expected_status"].replace_strict(nxt) == sets["new_status"]).all()
+    depot = dict(zip(t["lockers"]["id"], t["lockers"]["depot_id"], strict=True))
+    hubs = set(t["facilities"].filter(facility_type="HUB")["id"])
+    for s in sets.iter_rows(named=True):
+        match s["new_status"]:
+            case "COLLECTED":
+                assert s["facility_id"] == depot[s["source_locker_id"]]
+            case "IN_HUB":
+                assert s["facility_id"] in hubs
+            case "OUT_FOR_DELIVERY":
+                assert s["facility_id"] == depot[s["target_locker_id"]]
+    events = ids_of(u1, "event_id")
+    assert len(events) == len(set(events)) and min(events) > t["tracking_events"]["id"].max()

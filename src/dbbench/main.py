@@ -15,6 +15,8 @@ from dbbench.model import Engine, Phase
 from dbbench.results import latest_sessions
 from dbbench.results import verify as verify_sessions
 from dbbench.runner import RunConfig, run_session
+from dbbench.scale import DEFAULT_SCENARIOS as DEFAULT_SCALE
+from dbbench.scale import ScaleConfig, run_scale
 from dbbench.scenarios.registry import scenarios as registered_scenarios
 
 app = typer.Typer(no_args_is_help=True, help="Database benchmark – see docs/test-app/.")
@@ -161,6 +163,35 @@ def verify(
             typer.echo(f"       e.g. {', '.join(wrong[:5])}")
     if not report.ok:
         raise typer.Exit(1)
+
+
+@app.command()
+def scale(
+    engine: EngineArg,
+    size: Annotated[SizeName, typer.Argument(help="Dataset size (see bench generate).")],
+    workers: Annotated[str, typer.Option(help="Numbers of concurrent clients.")] = "1,4,16",
+    scenario: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--scenario", "-s", help=f"Scenario id (default: {', '.join(DEFAULT_SCALE)})."
+        ),
+    ] = None,
+    calls: Annotated[int, typer.Option(help="Measured calls per client.")] = 25,
+    warmup: Annotated[int, typer.Option(help="Warm-up calls per client.")] = 2,
+    timeout: Annotated[float, typer.Option(help="Timeout per call in seconds.")] = 300,
+    data: DataOption = Path("data"),
+    results: ResultsOption = Path("results"),
+) -> None:
+    """Scalability test: N clients at once per scenario; throughput and latency per N."""
+    config = ScaleConfig(
+        workers=[int(n) for n in workers.split(",")],
+        calls=calls,
+        warmup=warmup,
+        timeout_s=timeout,
+        scenario_ids=scenario or list(DEFAULT_SCALE),
+    )
+    out = run_scale(engine, size, data, results, config, Settings(), log=typer.echo)
+    typer.echo(f"results: {out}")
 
 
 @app.command()
