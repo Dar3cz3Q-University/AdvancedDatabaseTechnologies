@@ -33,6 +33,19 @@ uv run bench run postgres small    # both phases, all scenarios → results/<ses
 After running the same size on every engine, `uv run bench verify small` checks that all
 engines returned the same results.
 
+## Hypothesis experiment
+
+Proximity queries Q1–Q3 with no index (A), a B-tree on latitude / longitude (B) and a spatial
+index (C), in PostgreSQL and MariaDB ([business analysis §6](docs/analysis/business-analysis.md)):
+
+```bash
+./db.sh up postgres
+uv run bench hypothesis postgres small   # → results/<time>_postgres_small_hypothesis/
+./db.sh down postgres
+# after both engines: all variants and engines must return the same rows
+uv run bench verify small --session results/<postgres session> --session results/<mariadb session>
+```
+
 ## Full matrix
 
 `matrix.sh` runs every engine on the given sizes without manual steps (one database at a
@@ -44,6 +57,7 @@ time: up → `bench run` → down, then `bench verify`; at the end `bench report
 ./matrix.sh --resume results/matrix-<time>     # after an interruption: skips finished sessions
 ./matrix.sh --stats small                      # also samples `docker stats` every 5 s
 ./matrix.sh --scale small                      # also bench scale (1, 4, 16 concurrent clients)
+./matrix.sh --hypothesis small                 # also bench hypothesis (postgres, mariadb)
 ```
 
 `bench report` (also on its own: `uv run bench report results/matrix-<time>`) aggregates the newest session per engine and size

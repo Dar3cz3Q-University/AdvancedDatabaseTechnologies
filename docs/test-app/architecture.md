@@ -93,7 +93,7 @@ Rules:
 - Optional hooks run **outside** the timer: `setup(p)` turns a parameter set into call arguments (e.g. ISO strings → datetimes), `check(engine, db, p)` reads the database back after a write (C1: the stored customer), `normalize(result)` changes the result before comparison (e.g. sorting). `{"result": normalize(result), "check": check(…)}` is hashed into the `digest`.
 - Driver differences are removed by `results.canonical()` before hashing: datetimes in UTC with millisecond precision (naive = UTC), `Decimal` / `Decimal128` / float as a float rounded to 6 places, Neo4j temporal types as Python values, `None` left out of dicts (MongoDB leaves out NULL fields).
 - The registry rejects a scenario that is missing an engine method, an id, a level or an operation. `bench list` prints the scenarios in run order: reads, creates, updates, deletes, and within an operation easy → advanced (bulk deletes last).
-- The hypothesis queries (Q1–Q3, variants A/B/C) use the same mechanism, but with their own index profiles (see step 11 of the [build plan](build-plan.md)).
+- The hypothesis queries (Q1–Q3, variants A/B/C) use the same base class and measured calls, but are not in the registry and have their own session with an index profile per variant (see 3.6).
 
 ### 3.3 Data generator and loaders (`datagen/`)
 
@@ -174,6 +174,21 @@ A separate session, `results/<time>_<engine>_<size>_scale/`, on freshly loaded d
 
 `measurements.jsonl` has one line per measured call with `workers`, `worker`, `start_ms` (from the common start) and `wall_ms`. Throughput = successful calls ÷ time from the common start to the end of the last call; the report adds p50 / p95 latency per N. No digests or telemetry: the concurrent calls of one N are not comparable one by one. The clients run on the same host as the database, so at high N they compete with it for CPU; `matrix.sh --stats` shows the container's share.
 
+### 3.6 Hypothesis experiment (`hypothesis.py`, `bench hypothesis`)
+
+A separate session for PostgreSQL and MariaDB, `results/<time>_<engine>_<size>_hypothesis/`, for the variants of [business-analysis.md §6](../analysis/business-analysis.md#6-research-hypothesis). The data is loaded once; before each variant all `ix_*` indexes are dropped and only the variant's own index on `gps_positions` is created: A none, B `ix_gps_positions_lat_lon`, C `ix_gps_positions_location`.
+
+| Query | Parameters |
+|---|---|
+| Q1S / Q1M / Q1L | radius 500 m / 5 km / 300 km (the large one covers about 40–90% of the table) |
+| Q2 | radius 5 km, window of 7 of the 50 days |
+| Q3 | 10 nearest GPS positions; B and MariaDB's C search within a 5 km box, A and PostgreSQL's C (KNN) without a limit |
+
+- Every variant and engine gets the same points (around random city centres), computed from the dataset's seed; 2 warm-up calls, then 3 runs × 5 iterations.
+- Q1 and Q2 return the number of positions, the sum of their ids and the last `recorded_at` instead of the rows, so the time shows finding the rows, not transferring them. `recorded_at` is in neither index, so no variant is answered from its index alone.
+- In Q2 no variant has an index on `recorded_at`: the time window is a filter after the spatial search.
+- `phase` in the measurements and plan files is the variant, so `bench verify --session …` checks that all variants return the same rows.
+
 ## 4. Timing Rules
 
 | Included in the measured time | Excluded |
@@ -181,6 +196,7 @@ A separate session, `results/<time>_<engine>_<size>_scale/`, on freshly loaded d
 | Sending the query, server execution, transferring and **fully reading** the result, commit | Opening the connection, choosing parameters, `setup`, `check`, telemetry snapshots, query plans |
 
 - Clock: `time.perf_counter_ns()`.
+- PostgreSQL runs without prepared statements (`prepare_threshold=None` in psycopg): every call is planned for its own parameters, as in the saved `EXPLAIN`. Otherwise the server may switch to a generic plan in the middle of a session.
 - **Warm cache**: measurements are taken after the warm-up. Cold-cache measurements would need a container restart between calls; that is out of scope and is stated in the report.
 - The client is the same for every engine and runs on the same host, so client overhead is comparable. Each engine uses its official driver (see §7).
 

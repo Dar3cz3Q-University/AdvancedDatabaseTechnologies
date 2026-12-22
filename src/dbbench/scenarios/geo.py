@@ -22,11 +22,16 @@ def wkt(longitude: float, latitude: float) -> str:
     return f"POINT({longitude!r} {latitude!r})"
 
 
-def bounding_box(longitude: float, latitude: float, radius_m: float) -> str:
-    """WKT polygon around the circle, with a margin (MariaDB MBRContains prefilter)."""
+def bounds(longitude: float, latitude: float, radius_m: float) -> tuple[float, ...]:
+    """(west, south, east, north) around the circle, with a margin."""
     dlat = radius_m / METERS_PER_DEGREE * 1.05
     dlon = dlat / math.cos(math.radians(min(abs(latitude) + dlat, 89)))
-    w, e, s, n = longitude - dlon, longitude + dlon, latitude - dlat, latitude + dlat
+    return longitude - dlon, latitude - dlat, longitude + dlon, latitude + dlat
+
+
+def bounding_box(longitude: float, latitude: float, radius_m: float) -> str:
+    """The bounds as a WKT polygon (MariaDB MBRContains prefilter)."""
+    w, s, e, n = bounds(longitude, latitude, radius_m)
     return f"POLYGON(({w!r} {s!r}, {e!r} {s!r}, {e!r} {n!r}, {w!r} {n!r}, {w!r} {s!r}))"
 
 

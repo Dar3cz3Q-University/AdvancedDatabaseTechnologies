@@ -11,6 +11,8 @@ from dbbench.datagen.generator import generate as generate_dataset
 from dbbench.datagen.spec import DEFAULT_SEED, SIZES
 from dbbench.engines import get_adapter
 from dbbench.engines.base import EngineAdapter
+from dbbench.hypothesis import ENGINES as HYPOTHESIS_ENGINES
+from dbbench.hypothesis import run_hypothesis
 from dbbench.model import Engine, Phase
 from dbbench.results import latest_sessions
 from dbbench.results import verify as verify_sessions
@@ -191,6 +193,21 @@ def scale(
         scenario_ids=scenario or list(DEFAULT_SCALE),
     )
     out = run_scale(engine, size, data, results, config, Settings(), log=typer.echo)
+    typer.echo(f"results: {out}")
+
+
+@app.command()
+def hypothesis(
+    engine: EngineArg,
+    size: Annotated[SizeName, typer.Argument(help="Dataset size (see bench generate).")],
+    timeout: Annotated[float, typer.Option(help="Timeout per call in seconds.")] = 300,
+    data: DataOption = Path("data"),
+    results: ResultsOption = Path("results"),
+) -> None:
+    """Hypothesis experiment: queries Q1–Q3 in variants A / B / C (postgres, mariadb)."""
+    if engine not in HYPOTHESIS_ENGINES:
+        raise typer.BadParameter(f"only for {', '.join(HYPOTHESIS_ENGINES)}")
+    out = run_hypothesis(engine, size, data, results, timeout, Settings(), log=typer.echo)
     typer.echo(f"results: {out}")
 
 
