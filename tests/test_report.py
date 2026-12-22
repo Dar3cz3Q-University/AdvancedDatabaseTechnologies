@@ -5,7 +5,15 @@ import pytest
 
 from dbbench.model import Engine, Phase
 from dbbench.report import build_report
-from dbbench.report.aggregate import index_effect, measurements, sessions, summary
+from dbbench.report.aggregate import (
+    hypothesis_sessions,
+    hypothesis_table,
+    hypothesis_verdict,
+    index_effect,
+    measurements,
+    sessions,
+    summary,
+)
 
 # R1 on postgres: run means 2, 4, 6 ms without indexes (calls 1+3, 3+5, 5+7), half with them
 TIMES = {
@@ -104,3 +112,76 @@ def test_scale_report(results):
     assert row["throughput_per_s"] == pytest.approx(4 / 0.4)
     files = {f.name for f in build_report([results], results / "report")}
     assert {"scale.csv", "scale_small.png"} <= files
+
+
+def _hypothesis_session(root, engine: str, size: str, times: dict[str, tuple]) -> None:
+    """times: query → mean ms of variants A, B, C (None: every call timed out)."""
+    directory = root / f"20260102-000000_{engine}_{size}_hypothesis"
+    directory.mkdir()
+    lines = [{"engine": engine, "size": size, "phase": variant, "scenario": query, "op": "read",
+              "level": "advanced", "run": run, "status": "ok" if ms else "timeout", "wall_ms": ms}
+             for query, by_variant in times.items()
+             for variant, ms in zip("ABC", by_variant, strict=True)
+             for run in (1, 2, 3)]  # fmt: skip
+    (directory / "measurements.jsonl").write_text("".join(json.dumps(m) + "\n" for m in lines))
+
+
+def _hypothesis_results(root, engine: str = "postgres") -> None:
+    by_size = {  # Q1S meets every criterion, the others miss one each; Q1L is not judged
+        "small": {"Q1S": (50, 9, 5), "Q1M": (50, 9, 5), "Q1L": (9, 9, 9), "Q2": (900, 9, 1),
+                  "Q3": (50, 9, 5)},
+        "medium": {"Q1S": (100, 9, 5), "Q1M": (100, 4, 5), "Q1L": (9, 9, 9), "Q2": (100, 9, 5),
+                   "Q3": (45, 9, 5)},
+        "large": {"Q1S": (1000, 9, 5), "Q1M": (1000, 9, 5), "Q1L": (9, 9, 9), "Q2": (1000, 9, 5),
+                  "Q3": (1000, 9, 5)},
+    }  # fmt: skip
+    for size, times in by_size.items():
+        _hypothesis_session(root, engine, size, times)
+
+
+def test_hypothesis_table_compares_the_variants(tmp_path):
+    _hypothesis_results(tmp_path, "mariadb")
+    _hypothesis_results(tmp_path, "postgres")
+    table = hypothesis_table(hypothesis_sessions([tmp_path]))
+    assert table.height == 3 * 2 * 5  # sizes × engines × queries
+    row = table.row(0, named=True)
+    assert (row["size"], row["engine"], row["query"]) == ("small", "postgres", "Q1S")
+    assert (row["a_ms"], row["b_ms"], row["c_ms"]) == (50, 9, 5)
+    assert (row["a_over_c"], row["b_over_c"], row["failed"]) == (10, 1.8, 0)
+
+
+def test_hypothesis_verdict_applies_every_criterion(tmp_path):
+    _hypothesis_results(tmp_path)
+    verdict = hypothesis_verdict(hypothesis_table(hypothesis_sessions([tmp_path])))
+    rows = {r["query"]: r for r in verdict.iter_rows(named=True)}
+    checks = {
+        q: (r["ten_times_faster_than_a"], r["faster_than_b"], r["gain_grows"], r["confirmed"])
+        for q, r in rows.items()
+    }
+    assert checks == {
+        "Q1S": (True, True, True, True),
+        "Q1M": (True, False, True, False),  # B is faster at medium
+        "Q2": (True, True, False, False),  # 900× at small, 200× at large
+        "Q3": (False, True, True, False),  # 9× at medium
+    }
+
+
+def test_hypothesis_verdict_is_open_without_every_size_or_after_timeouts(tmp_path):
+    _hypothesis_session(tmp_path, "postgres", "small", {"Q3": (50, 9, 5)})
+    _hypothesis_session(tmp_path, "postgres", "medium", {"Q3": (100, 9, 5)})
+    table = hypothesis_table(hypothesis_sessions([tmp_path]))
+    assert hypothesis_verdict(table)["confirmed"].to_list() == [None]
+    _hypothesis_session(tmp_path, "postgres", "large", {"Q3": (None, 9, 5)})
+    table = hypothesis_table(hypothesis_sessions([tmp_path]))
+    assert table["failed"].to_list() == [0, 0, 3]
+    assert hypothesis_verdict(table)["confirmed"].to_list() == [None]
+
+
+def test_report_includes_the_hypothesis(results):
+    names = {"hypothesis.csv", "hypothesis_verdict.csv", "hypothesis.png"}
+    assert not names & {f.name for f in build_report([results], results / "report")}
+    _hypothesis_results(results)
+    assert len(sessions([results])) == 4  # CRUD sessions only
+    files = build_report([results], results / "report")
+    assert names <= {f.name for f in files}
+    assert all(f.stat().st_size > 0 for f in files)

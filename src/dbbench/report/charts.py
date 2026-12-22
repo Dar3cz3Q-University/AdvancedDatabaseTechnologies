@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import polars as pl  # noqa: E402
 
 from dbbench.datagen.spec import SIZES  # noqa: E402
+from dbbench.hypothesis import QUERIES, Variant  # noqa: E402
 from dbbench.model import Engine, Level, Op, Phase  # noqa: E402
 
 COLORS = {  # the same colour per engine in every chart
@@ -19,6 +20,11 @@ COLORS = {  # the same colour per engine in every chart
     Engine.MARIADB: "#c0765a",
     Engine.MONGO: "#4a9d4f",
     Engine.NEO4J: "#8e5bb5",
+}
+VARIANTS = {  # colour, marker, legend
+    Variant.A: ("#257de0", "o", "A – no index"),
+    Variant.B: ("#f47230", "s", "B – B-tree on latitude, longitude"),
+    Variant.C: ("#00b894", "^", "C – spatial index"),
 }
 PHASE_TITLES = {Phase.NO_INDEXES: "without indexes", Phase.INDEXES: "with indexes"}
 
@@ -43,6 +49,41 @@ def write_charts(
         rows = scale.filter(pl.col("size") == size)
         files.append(_save(_scaling(rows, size), out / f"scale_{size}.png"))
     return files
+
+
+def hypothesis_chart(table: pl.DataFrame, path: Path) -> Path:
+    """Mean time of variants A / B / C against the number of GPS positions, one panel per
+    engine (rows) and query (columns)."""
+    engines = [e for e in Engine if e in set(table["engine"])]
+    sizes = [s for s in SIZES if s in set(table["size"])]
+    positions = [SIZES[s].gps_positions for s in sizes]
+    fig, axes = plt.subplots(len(engines), len(QUERIES), sharex=True, sharey=True, squeeze=False,
+                             figsize=(3 * len(QUERIES), 0.8 + 2.9 * len(engines)))  # fmt: skip
+    for row, engine in enumerate(engines):
+        for ax, (query, title) in zip(axes[row], QUERIES.items(), strict=True):
+            cells = table.filter((pl.col("engine") == engine) & (pl.col("query") == query))
+            for variant, (color, marker, label) in VARIANTS.items():
+                values = dict(zip(cells["size"], cells[f"{variant.lower()}_ms"], strict=True))
+                ax.plot(positions, [values.get(s) for s in sizes], color=color, marker=marker,
+                        linewidth=2, markersize=7, label=label)  # fmt: skip
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xticks(positions, [f"{n / 1e6:g}M" for n in positions])
+            ax.minorticks_off()
+            ax.margins(x=0.15)
+            ax.grid(which="major", alpha=0.3)
+            if row == 0:
+                ax.set_title(f"{query}: {title}", fontsize="medium")
+            if row == len(engines) - 1:
+                ax.set_xlabel("GPS positions")
+        axes[row][0].set_ylabel(f"{engine}\nmean time [ms], log scale")
+    fig.legend(*axes[0][0].get_legend_handles_labels(), loc="outside lower center", ncols=3,
+               frameon=False)  # fmt: skip
+    fig.suptitle("Hypothesis: proximity queries by index variant and dataset size")
+    fig.set_layout_engine("constrained")
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
 
 
 def _scaling(rows: pl.DataFrame, size: str):

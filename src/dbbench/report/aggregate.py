@@ -1,11 +1,13 @@
 """Aggregates of the raw measurements (architecture.md §6), one row per size, engine, phase and
 scenario. Only calls with status ok are timed; the others are counted as `failed`."""
 
+from itertools import product
 from pathlib import Path
 
 import polars as pl
 
 from dbbench.datagen.spec import SIZES
+from dbbench.hypothesis import QUERIES, Variant
 from dbbench.model import Engine, Phase
 from dbbench.results import latest_sessions, read_measurements
 from dbbench.scenarios.registry import scenarios
@@ -32,10 +34,19 @@ def sessions(results_dirs: list[Path]) -> list[Path]:
 
 def scale_sessions(results_dirs: list[Path]) -> list[Path]:
     """The newest `bench scale` session per engine and size across the directories."""
+    return _with_suffix(results_dirs, "scale")
+
+
+def hypothesis_sessions(results_dirs: list[Path]) -> list[Path]:
+    """The newest `bench hypothesis` session per engine and size across the directories."""
+    return _with_suffix(results_dirs, "hypothesis")
+
+
+def _with_suffix(results_dirs: list[Path], suffix: str) -> list[Path]:
     found = [
         d
         for r in results_dirs
-        for d in r.glob("*_*_*_scale")
+        for d in r.glob(f"*_*_*_{suffix}")
         if (d / "measurements.jsonl").exists()
     ]
     return _newest(found)
@@ -124,6 +135,58 @@ def index_effect(table: pl.DataFrame) -> pl.DataFrame:
         "size", "engine", "scenario", "op", "level", "title", "no_indexes_ms", "indexes_ms",
         "speedup",
     )  # fmt: skip
+
+
+def hypothesis_table(directories: list[Path]) -> pl.DataFrame:
+    """Per size, engine and query: mean time of variants A, B and C (the variant is the phase of
+    the measurements); a_over_c, b_over_c > 1: the spatial index is faster."""
+    if not directories:
+        return pl.DataFrame()
+    means = summary(measurements(directories)).rename({"scenario": "query"})
+    cells = {(r["size"], r["engine"], r["query"], r["phase"]): r for r in means.to_dicts()}
+    rows = []
+    for size, engine, query in product(SIZES, Engine, QUERIES):
+        by_variant = [cells.get((size, engine, query, v)) for v in Variant]
+        if not any(by_variant):
+            continue
+        a, b, c = (r and r["mean_ms"] for r in by_variant)
+        rows.append(
+            {
+                "size": size, "engine": engine, "query": query, "title": QUERIES[query],
+                "a_ms": a, "b_ms": b, "c_ms": c,
+                "a_over_c": a / c if a and c else None,
+                "b_over_c": b / c if b and c else None,
+                "failed": sum(r["failed"] for r in by_variant if r),
+            }
+        )  # fmt: skip
+    numbers = ["a_ms", "b_ms", "c_ms", "a_over_c", "b_over_c"]
+    return pl.DataFrame(rows, schema_overrides=dict.fromkeys(numbers, pl.Float64))
+
+
+def hypothesis_verdict(table: pl.DataFrame) -> pl.DataFrame:
+    """Acceptance criteria of business-analysis.md §6.4 per engine and query (Q1L is not
+    judged). Empty: a size is missing or a variant has no successful call."""
+    ratios = {(r["engine"], r["query"], r["size"]): r for r in table.to_dicts()}
+    rows = []
+    for engine, query in product(Engine, [q for q in QUERIES if q != "Q1L"]):
+        by_size = [ratios.get((engine, query, s), {}) for s in ("small", "medium", "large")]
+        if not any(by_size):
+            continue
+        rows.append(
+            {"engine": engine, "query": query, "title": QUERIES[query]}
+            | {f"a_over_c_{s}": r.get("a_over_c") for s, r in zip(SIZES, by_size, strict=True)}
+            | {f"b_over_c_{s}": r.get("b_over_c") for s, r in zip(SIZES, by_size, strict=True)}
+        )
+    numbers = [f"{x}_over_c_{s}" for x in "ab" for s in SIZES]
+    verdict = pl.DataFrame(rows, schema_overrides=dict.fromkeys(numbers, pl.Float64))
+    a, b = (lambda s: pl.col(f"a_over_c_{s}")), (lambda s: pl.col(f"b_over_c_{s}"))
+    return verdict.with_columns(
+        ten_times_faster_than_a=(a("medium") >= 10) & (a("large") >= 10),
+        faster_than_b=(b("medium") > 1) & (b("large") > 1),
+        gain_grows=a("large") > a("small"),
+    ).with_columns(
+        confirmed=pl.col("ten_times_faster_than_a") & pl.col("faster_than_b") & pl.col("gain_grows")
+    )
 
 
 def _ordered(table: pl.DataFrame) -> pl.DataFrame:

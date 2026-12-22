@@ -69,8 +69,11 @@ into `results/matrix-<time>/report/`:
   with indexes);
 - `scale.csv` – with `bench scale` sessions: throughput and p50 / p95 per scenario and number
   of clients;
+- `hypothesis.csv` – with `bench hypothesis` sessions: mean time of variants A, B and C and the
+  ratios A/C and B/C (> 1: the spatial index is faster); `hypothesis_verdict.csv`: the acceptance
+  criteria per engine and query (empty until all three sizes are measured);
 - `charts/` – per operation (`op_<op>_<size>.png`), per level (`level_<size>.png`), index
-  effect (`indexes_<size>.png`), scalability (`scale_<size>.png`) and, with more than one size, per size (`size_<op>.png`).
+  effect (`indexes_<size>.png`), scalability (`scale_<size>.png`), the hypothesis (`hypothesis.png`) and, with more than one size, per size (`size_<op>.png`).
 
 Sizes run as separate matrix runs can be reported together:
 `uv run bench report results/matrix-A results/matrix-B results/matrix-C --out results/report-all`.
