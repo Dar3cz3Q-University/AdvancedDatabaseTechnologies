@@ -57,6 +57,9 @@ class PostgresAdapter(EngineAdapter):
             dbname=s.db_name,
             connect_timeout=s.connect_timeout_s,
             options="-c timezone=UTC",  # the CSV timestamps are UTC without an offset
+            # psycopg prepares a repeated statement and PostgreSQL may then switch to a generic
+            # plan, which ignores the parameters: not the plan that EXPLAIN shows
+            prepare_threshold=None,
         )
         self.stat_statements = False  # extension created on the first snapshot
 

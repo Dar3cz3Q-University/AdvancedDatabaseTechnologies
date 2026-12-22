@@ -139,6 +139,8 @@ class MariaDbAdapter(EngineAdapter):
         try:
             (plan,) = self._query(f"{explain} {query}", params or ())[0]
             return json.loads(plan)
+        except json.JSONDecodeError:  # geometry constants are printed as raw bytes: keep the text
+            return plan.encode(errors="replace").decode()
         finally:
             self.conn.rollback()
 
