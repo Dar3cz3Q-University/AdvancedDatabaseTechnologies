@@ -34,7 +34,7 @@
     <line x1="460" y1="124" x2="740" y2="124"/>
     <text class="at" x="470" y="145">«label» :Depot | :Hub</text>
     <text class="at" x="470" y="163">+id : Integer «UK»</text>
-    <text class="at" x="470" y="181">+code : String</text>
+    <text class="at" x="470" y="181">+code : String «UK»</text>
     <text class="at" x="470" y="199">+name : String</text>
     <text class="at" x="470" y="217">+city : String</text>
     <text class="at" x="470" y="235">+address : String</text>
@@ -48,7 +48,7 @@
     <text class="at" x="1270" y="145">+id : Integer «UK»</text>
     <text class="at" x="1270" y="163">+firstName : String</text>
     <text class="at" x="1270" y="181">+lastName : String</text>
-    <text class="at" x="1270" y="199">+licenseNumber : String</text>
+    <text class="at" x="1270" y="199">+licenseNumber : String «UK»</text>
     <text class="at" x="1270" y="217">+status : String</text>
   </g>
   <g class="node">
@@ -57,7 +57,7 @@
     <text class="nm" x="1800" y="115">Vehicle</text>
     <line x1="1660" y1="124" x2="1940" y2="124"/>
     <text class="at" x="1670" y="145">+id : Integer «UK»</text>
-    <text class="at" x="1670" y="163">+registrationNumber : String</text>
+    <text class="at" x="1670" y="163">+registrationNumber : String «UK»</text>
     <text class="at" x="1670" y="181">+vehicleType : String</text>
     <text class="at" x="1670" y="199">+capacityParcels : Integer</text>
     <text class="at" x="1670" y="217">+status : String</text>
@@ -77,7 +77,7 @@
     <text class="nm" x="600" y="455">Locker</text>
     <line x1="460" y1="464" x2="740" y2="464"/>
     <text class="at" x="470" y="485">+id : Integer «UK»</text>
-    <text class="at" x="470" y="503">+code : String</text>
+    <text class="at" x="470" y="503">+code : String «UK»</text>
     <text class="at" x="470" y="521">+city : String</text>
     <text class="at" x="470" y="539">+address : String</text>
     <text class="at" x="470" y="557">+location : Point</text>

@@ -1,0 +1,46 @@
+[project]
+name = "dbbench"
+version = "0.1.0"
+description = "Benchmark of CRUD scenarios on PostgreSQL, MariaDB, MongoDB and Neo4j"
+authors = [
+    { name = "Dariusz Homa", email = "dariusz.homa@student.pk.edu.pl" },
+    { name = "Jakub Latawiec", email = "jakub.latawiec@student.pk.edu.pl" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "faker>=40.69.0",
+    "mariadb>=1.1.15",
+    "matplotlib>=3.11.2",
+    "neo4j>=6.4.1",
+    "neo4j-rust-ext>=6.4.1.0",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "pymongo>=4.20.2",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+bench = "dbbench.main:app"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs a running database (skipped when it is not reachable)"]
